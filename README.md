@@ -15,9 +15,10 @@ Gestionnaire de fichiers Android conçu autour du fonctionnement local, de la tr
 - Consultation des propriétés (type, taille, date et emplacement).
 - Favoris locaux pour retrouver rapidement des éléments.
 - Filtres par catégories : images, vidéos, audio, documents, archives et APK.
+- Affichage au choix en liste ou en grille à deux colonnes.
 - Affichage optionnel des fichiers cachés.
-- Sélection multiple et suppression groupée avec confirmation.
-- Création et extraction d'archives ZIP, avec contrôle des chemins d'extraction.
+- Sélection multiple avec copie groupée, déplacement groupé (copie vérifiée avant suppression des originaux) et suppression groupée avec confirmation.
+- Création et extraction d'archives ZIP, avec contrôle des chemins, limite de 1 000 entrées et de 512 Mo décompressés.
 - Suppression uniquement après confirmation explicite.
 
 ### Applications
