@@ -1,6 +1,8 @@
 package com.mkexplorer
 
 import android.net.Uri
+import android.content.Intent
+import android.webkit.MimeTypeMap
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -153,12 +155,35 @@ private fun MKExplorerApp() {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable(enabled = file.isDirectory) {
-                                        currentDirectory?.let { backStack.add(it) }
-                                        currentDirectory = file
-                                        searchText = ""
-                                        status = "Dossier ouvert."
-                                        refreshKey++
+                                    .clickable {
+                                        if (file.isDirectory) {
+                                            currentDirectory?.let { backStack.add(it) }
+                                            currentDirectory = file
+                                            searchText = ""
+                                            status = "Dossier ouvert."
+                                            refreshKey++
+                                        } else {
+                                            val extension = file.name
+                                                ?.substringAfterLast('.', "")
+                                                ?.lowercase()
+                                                .orEmpty()
+                                            val mimeType = context.contentResolver.getType(file.uri)
+                                                ?: MimeTypeMap.getSingleton()
+                                                    .getMimeTypeFromExtension(extension)
+                                                ?: "*/*"
+                                            try {
+                                                val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                    setDataAndType(file.uri, mimeType)
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                                context.startActivity(
+                                                    Intent.createChooser(viewIntent, "Ouvrir le fichier avec")
+                                                )
+                                                status = "Ouverture du fichier..."
+                                            } catch (e: Exception) {
+                                                status = "Aucune application compatible trouvée pour ce fichier."
+                                            }
+                                        }
                                     }
                                     .padding(vertical = 10.dp, horizontal = 4.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -170,7 +195,7 @@ private fun MKExplorerApp() {
                                     )
                                     Text(
                                         if (file.isDirectory) "Dossier • toucher pour ouvrir"
-                                        else "Fichier • modifié : ${file.lastModified()}",
+                                        else "Fichier • toucher pour ouvrir • modifié : ${file.lastModified()}",
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
