@@ -953,7 +953,7 @@ private fun extractZipArchive(archive: DocumentFile, destination: DocumentFile, 
                     failed = true
                     break
                 }
-                val raw = entry.name.replace('\\\\', '/')
+                val raw = entry.name.replace('\\', '/')
                 val parts = raw.split('/').filter { it.isNotBlank() }
                 if (parts.isEmpty() || parts.any { it == "." || it == ".." }) {
                     failed = true
