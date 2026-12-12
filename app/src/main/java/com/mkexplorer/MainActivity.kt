@@ -866,7 +866,7 @@ private fun extractZipArchive(archive: DocumentFile, destination: DocumentFile, 
         ZipInputStream(input.buffered()).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
-                val raw = entry.name.replace('\\\\', '/')
+                val raw = entry.name.replace('\\', '/')
                 val parts = raw.split('/').filter { it.isNotBlank() }
                 if (parts.isEmpty() || parts.any { it == "." || it == ".." }) return false to count
                 var parent = destination
