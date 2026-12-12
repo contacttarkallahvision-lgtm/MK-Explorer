@@ -2,7 +2,7 @@
     <application
         android:icon="@drawable/ic_launcher"
         android:allowBackup="false"
-        android:label="MK Explorer 2.2"
+        android:label="MK Explorer"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
