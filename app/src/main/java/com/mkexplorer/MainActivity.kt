@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Divider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -48,6 +49,8 @@ private fun MKExplorerApp() {
     var currentDirectory by remember { mutableStateOf<DocumentFile?>(null) }
     var folderLabel by remember { mutableStateOf("Aucun dossier sélectionné") }
     var status by remember { mutableStateOf("Choisissez un dossier pour commencer.") }
+    var searchText by remember { mutableStateOf("") }
+    var sortMode by remember { mutableStateOf("Nom") }
     val backStack = remember { mutableStateListOf<DocumentFile>() }
     var refreshKey by remember { mutableStateOf(0) }
 
@@ -63,6 +66,7 @@ private fun MKExplorerApp() {
                 val root = DocumentFile.fromTreeUri(context, uri)
                 currentDirectory = root
                 backStack.clear()
+                searchText = ""
                 folderLabel = root?.name ?: "Dossier sélectionné"
                 status = "Dossier prêt."
                 refreshKey++
@@ -72,11 +76,17 @@ private fun MKExplorerApp() {
         }
     }
 
-    val visibleFiles = remember(currentDirectory, refreshKey) {
-        currentDirectory?.listFiles()
-            ?.sortedWith(compareByDescending<DocumentFile> { it.isDirectory }.thenBy { it.name ?: "" })
-            ?.toList()
-            ?: emptyList()
+    val visibleFiles = remember(currentDirectory, refreshKey, searchText, sortMode) {
+        val files = currentDirectory?.listFiles()?.toList() ?: emptyList()
+        val matching = files.filter {
+            (it.name ?: "").contains(searchText.trim(), ignoreCase = true)
+        }
+        val sorted = when (sortMode) {
+            "Taille" -> matching.sortedByDescending { if (it.isDirectory) -1L else it.length() }
+            "Date" -> matching.sortedByDescending { it.lastModified() }
+            else -> matching.sortedBy { it.name ?: "" }
+        }
+        sorted.sortedByDescending { it.isDirectory }
     }
 
     MaterialTheme {
@@ -94,6 +104,7 @@ private fun MKExplorerApp() {
                     if (backStack.isNotEmpty()) {
                         Button(onClick = {
                             currentDirectory = backStack.removeAt(backStack.lastIndex)
+                            searchText = ""
                             status = "Dossier précédent."
                             refreshKey++
                         }) {
@@ -107,10 +118,33 @@ private fun MKExplorerApp() {
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(status, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = searchText,
+                    onValueChange = { searchText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Rechercher un fichier ou dossier") },
+                    singleLine = true
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Trier par : $sortMode", modifier = Modifier.weight(1f))
+                    Button(onClick = {
+                        sortMode = when (sortMode) {
+                            "Nom" -> "Taille"
+                            "Taille" -> "Date"
+                            else -> "Nom"
+                        }
+                    }) {
+                        Text("Changer")
+                    }
+                }
                 Divider()
                 if (visibleFiles.isEmpty()) {
                     Text(
                         if (currentDirectory == null) "Sélectionnez un dossier pour afficher son contenu."
+                        else if (searchText.isNotBlank()) "Aucun résultat pour cette recherche."
                         else "Ce dossier est vide ou son contenu n'est pas accessible."
                     )
                 } else {
@@ -122,6 +156,7 @@ private fun MKExplorerApp() {
                                     .clickable(enabled = file.isDirectory) {
                                         currentDirectory?.let { backStack.add(it) }
                                         currentDirectory = file
+                                        searchText = ""
                                         status = "Dossier ouvert."
                                         refreshKey++
                                     }
@@ -134,7 +169,8 @@ private fun MKExplorerApp() {
                                         style = MaterialTheme.typography.bodyLarge
                                     )
                                     Text(
-                                        if (file.isDirectory) "Dossier • toucher pour ouvrir" else "Fichier",
+                                        if (file.isDirectory) "Dossier • toucher pour ouvrir"
+                                        else "Fichier • modifié : ${file.lastModified()}",
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
