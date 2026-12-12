@@ -54,6 +54,9 @@ import androidx.documentfile.provider.DocumentFile
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.ZipOutputStream
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipEntry
 
 private data class InstalledApp(val label: String, val packageName: String)
 private data class StorageFinding(val name: String, val reason: String, val uri: Uri)
@@ -778,6 +781,26 @@ private fun MKExplorerApp() {
                                         } catch (_: Exception) { status = "Partage impossible." }
                                     }) { Text("Partager") }
                                     TextButton(onClick = {
+                                        val parent = currentDirectory
+                                        if (parent == null) status = "Aucun dossier de destination."
+                                        else coroutineScope.launch {
+                                            val ok = withContext(Dispatchers.IO) { createZipArchive(file, parent, context) }
+                                            status = if (ok) "Archive ZIP créée." else "Création de l’archive impossible."
+                                            refreshKey++
+                                        }
+                                    }) { Text("Compresser ZIP") }
+                                    if (!file.isDirectory && file.name?.lowercase(Locale.ROOT)?.endsWith(".zip") == true) {
+                                        TextButton(onClick = {
+                                            val parent = currentDirectory
+                                            if (parent == null) status = "Aucun dossier de destination."
+                                            else coroutineScope.launch {
+                                                val result = withContext(Dispatchers.IO) { extractZipArchive(file, parent, context) }
+                                                status = if (result.first) "Archive extraite : ${result.second} élément(s)." else "Extraction impossible ou archive invalide."
+                                                refreshKey++
+                                            }
+                                        }) { Text("Extraire ZIP") }
+                                    }
+                                    TextButton(onClick = {
                                         fileToTransfer = file
                                         transferMode = "Copier"
                                         destinationPicker.launch(null)
@@ -806,6 +829,66 @@ private fun MKExplorerApp() {
             }
         }
     }
+}
+
+private fun createZipArchive(source: DocumentFile, destination: DocumentFile, context: android.content.Context): Boolean {
+    val baseName = (source.name ?: "archive").substringBeforeLast('.', source.name ?: "archive")
+    val archive = try { destination.createFile("application/zip", "$baseName.zip") } catch (_: Exception) { null } ?: return false
+    return try {
+        val output = context.contentResolver.openOutputStream(archive.uri) ?: return false
+        ZipOutputStream(output.buffered()).use { zip ->
+            fun addNode(node: DocumentFile, path: String) {
+                val name = node.name ?: "element"
+                val entryPath = if (path.isEmpty()) name else "$path/$name"
+                if (node.isDirectory) {
+                    zip.putNextEntry(ZipEntry("$entryPath/"))
+                    zip.closeEntry()
+                    node.listFiles().forEach { addNode(it, entryPath) }
+                } else {
+                    zip.putNextEntry(ZipEntry(entryPath))
+                    context.contentResolver.openInputStream(node.uri)?.use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+            }
+            addNode(source, "")
+        }
+        true
+    } catch (_: Exception) {
+        try { archive.delete() } catch (_: Exception) { }
+        false
+    }
+}
+
+private fun extractZipArchive(archive: DocumentFile, destination: DocumentFile, context: android.content.Context): Pair<Boolean, Int> {
+    var count = 0
+    return try {
+        val input = context.contentResolver.openInputStream(archive.uri) ?: return false to 0
+        ZipInputStream(input.buffered()).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                val raw = entry.name.replace('\\\\', '/')
+                val parts = raw.split('/').filter { it.isNotBlank() }
+                if (parts.isEmpty() || parts.any { it == "." || it == ".." }) return false to count
+                var parent = destination
+                for (part in parts.dropLast(1)) {
+                    parent = parent.findFile(part) ?: parent.createDirectory(part) ?: return false to count
+                }
+                val leaf = parts.last()
+                if (entry.isDirectory || raw.endsWith("/")) {
+                    if (parent.findFile(leaf) == null) parent.createDirectory(leaf)
+                } else {
+                    if (parent.findFile(leaf) != null) return false to count
+                    val target = parent.createFile("application/octet-stream", leaf) ?: return false to count
+                    val output = context.contentResolver.openOutputStream(target.uri) ?: return false to count
+                    output.use { zip.copyTo(it) }
+                    count++
+                }
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+        true to count
+    } catch (_: Exception) { false to count }
 }
 
 private fun sha256File(context: android.content.Context, uri: Uri): String? {
