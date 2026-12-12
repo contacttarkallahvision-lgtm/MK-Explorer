@@ -64,6 +64,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipEntry
 
 private data class InstalledApp(val label: String, val packageName: String)
+private data class RecentFile(val name: String, val uri: Uri, val openedAt: Long)
 private data class StorageFinding(val name: String, val reason: String, val uri: Uri)
 private data class StorageScanResult(
     val fileCount: Int,
@@ -102,6 +103,8 @@ private fun MKExplorerApp() {
     var showMoveConfirmation by remember { mutableStateOf(false) }
     var fileToDelete by remember { mutableStateOf<DocumentFile?>(null) }
     var showApps by remember { mutableStateOf(false) }
+    var showRecents by remember { mutableStateOf(false) }
+    var showClearRecentConfirmation by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var createFolderMode by remember { mutableStateOf(true) }
     var newItemName by remember { mutableStateOf("") }
@@ -114,6 +117,26 @@ private fun MKExplorerApp() {
     var selectionMode by remember { mutableStateOf(false) }
     var showBulkDeleteConfirmation by remember { mutableStateOf(false) }
     var showBulkMoveConfirmation by remember { mutableStateOf(false) }
+    val recentPrefs = remember { context.getSharedPreferences("mk_recent_files", android.content.Context.MODE_PRIVATE) }
+    var recentRefresh by remember { mutableStateOf(0) }
+    val recentFiles = remember(recentRefresh) {
+        recentPrefs.getStringSet("entries", emptySet())?.mapNotNull { raw ->
+            val parts = raw.split("|", limit = 3)
+            val timestamp = parts.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
+            val uriText = parts.getOrNull(1) ?: return@mapNotNull null
+            val name = parts.getOrNull(2) ?: "Sans nom"
+            RecentFile(name, Uri.parse(uriText), timestamp)
+        }?.sortedByDescending { it.openedAt } ?: emptyList()
+    }
+    val recordRecent: (DocumentFile) -> Unit = { file ->
+        val uriText = file.uri.toString()
+        val previous = recentPrefs.getStringSet("entries", emptySet()) ?: emptySet()
+        val retained = previous.filterNot { it.split("|", limit = 3).getOrNull(1) == uriText }
+        val entry = "${System.currentTimeMillis()}|${uriText}|${file.name ?: "Sans nom"}"
+        val updated = (retained + entry).sortedByDescending { it.substringBefore("|").toLongOrNull() ?: 0L }.take(20).toSet()
+        recentPrefs.edit().putStringSet("entries", updated).apply()
+        recentRefresh++
+    }
     val favoritesPrefs = remember { context.getSharedPreferences("mk_favorites", android.content.Context.MODE_PRIVATE) }
     val favorites = remember(refreshKey) { favoritesPrefs.getStringSet("uris", emptySet())?.toSet() ?: emptySet() }
     var showSecurity by remember { mutableStateOf(false) }
@@ -299,8 +322,9 @@ private fun MKExplorerApp() {
                     )
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(onClick = { showApps = false; showSecurity = false; showDashboard = false; showStorageScan = false }) { Text("Fichiers") }
-                    Button(onClick = { showApps = true; showSecurity = false; showDashboard = false; showStorageScan = false }) { Text("Applications") }
+                    Button(onClick = { showApps = false; showRecents = false; showSecurity = false; showDashboard = false; showStorageScan = false }) { Text("Fichiers") }
+                    Button(onClick = { showApps = false; showRecents = true; showSecurity = false; showDashboard = false; showStorageScan = false }) { Text("Récents") }
+                    Button(onClick = { showApps = true; showRecents = false; showSecurity = false; showDashboard = false; showStorageScan = false }) { Text("Applications") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(onClick = {
@@ -320,7 +344,7 @@ private fun MKExplorerApp() {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(onClick = { showApps = false; showSecurity = false; showDashboard = false; showStorageScan = true }) { Text("Analyser le stockage") }
                 }
-                if (!showApps && !showSecurity && !showDashboard && !showStorageScan) {
+                if (!showApps && !showRecents && !showSecurity && !showDashboard && !showStorageScan) {
                 Text("Explorateur de fichiers", style = MaterialTheme.typography.headlineSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { folderPicker.launch(null) }) {
@@ -443,6 +467,21 @@ private fun MKExplorerApp() {
                     )
                 }
                 Divider()
+                }
+                if (showClearRecentConfirmation) {
+                    AlertDialog(
+                        onDismissRequest = { showClearRecentConfirmation = false },
+                        title = { Text("Effacer les fichiers récents ?") },
+                        text = { Text("La liste locale des fichiers récemment ouverts sera effacée. Les fichiers eux-mêmes ne seront pas supprimés.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                recentPrefs.edit().remove("entries").apply()
+                                recentRefresh++
+                                showClearRecentConfirmation = false
+                            }) { Text("Effacer la liste") }
+                        },
+                        dismissButton = { TextButton(onClick = { showClearRecentConfirmation = false }) { Text("Annuler") } }
+                    )
                 }
                 if (showClearHistoryConfirmation) {
                     AlertDialog(
@@ -590,7 +629,41 @@ private fun MKExplorerApp() {
                         }
                     )
                 }
-                if (showDashboard) {
+                if (showRecents) {
+                    Text("Fichiers récents", style = MaterialTheme.typography.titleLarge)
+                    Text("Les 20 derniers fichiers ouverts sur cet appareil.", style = MaterialTheme.typography.bodySmall)
+                    if (recentFiles.isEmpty()) {
+                        Text("Aucun fichier récent. Ouvrez un fichier depuis l’explorateur pour le retrouver ici.")
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                            items(recentFiles) { recent ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(recent.name, style = MaterialTheme.typography.bodyLarge)
+                                        Text(SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(recent.openedAt)), style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    TextButton(onClick = {
+                                        try {
+                                            val mime = context.contentResolver.getType(recent.uri) ?: "*/*"
+                                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                                setDataAndType(recent.uri, mime)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(Intent.createChooser(intent, "Ouvrir le fichier avec"))
+                                        } catch (_: Exception) {
+                                            status = "Fichier récent inaccessible ou aucune application compatible."
+                                        }
+                                    }) { Text("Ouvrir") }
+                                }
+                                Divider()
+                            }
+                        }
+                    }
+                    TextButton(onClick = { showClearRecentConfirmation = true }, enabled = recentFiles.isNotEmpty()) { Text("Effacer les récents") }
+                } else if (showDashboard) {
                     Text("Tableau de bord de sécurité", style = MaterialTheme.typography.titleMedium)
                     Text("Historique local des analyses", style = MaterialTheme.typography.bodyMedium)
                     Text("Les données restent sur cet appareil et ne sont pas envoyées sur Internet.", style = MaterialTheme.typography.bodySmall)
@@ -912,6 +985,8 @@ private fun MKExplorerApp() {
                                                     Intent.createChooser(viewIntent, "Ouvrir le fichier avec")
                                                 )
                                                 status = "Ouverture du fichier..."
+                                                recordRecent(file)
+                                                recordRecent(file)
                                             } catch (e: Exception) {
                                                 status = "Aucune application compatible trouvée pour ce fichier."
                                             }
