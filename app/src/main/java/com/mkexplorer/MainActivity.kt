@@ -59,6 +59,9 @@ private fun MKExplorerApp() {
     var refreshKey by remember { mutableStateOf(0) }
     var fileToRename by remember { mutableStateOf<DocumentFile?>(null) }
     var renameText by remember { mutableStateOf("") }
+    var fileToTransfer by remember { mutableStateOf<DocumentFile?>(null) }
+    var transferMode by remember { mutableStateOf("Copier") }
+    var showMoveConfirmation by remember { mutableStateOf(false) }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -80,6 +83,43 @@ private fun MKExplorerApp() {
                 status = "Accès refusé. Choisissez à nouveau le dossier."
             }
         }
+    }
+
+    val destinationPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        val source = fileToTransfer
+        if (uri != null && source != null) {
+            try {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                context.contentResolver.takePersistableUriPermission(uri, flags)
+                val destination = DocumentFile.fromTreeUri(context, uri)
+                if (destination == null || !destination.isDirectory) {
+                    status = "Dossier de destination inaccessible."
+                } else if (destination.uri == source.uri || isInsideSource(source, destination)) {
+                    status = "Destination invalide : choisissez un autre dossier."
+                } else if (destination.findFile(source.name ?: "") != null) {
+                    status = "Un élément portant ce nom existe déjà dans la destination."
+                } else {
+                    val copied = copyDocumentFile(source, destination, context)
+                    if (!copied) {
+                        status = "Copie incomplète ou impossible. L'original est conservé."
+                    } else if (transferMode == "Déplacer") {
+                        val deleted = try { source.delete() } catch (e: Exception) { false }
+                        status = if (deleted) "Déplacement terminé."
+                            else "Copie réussie, mais l'original est conservé : suppression impossible."
+                    } else {
+                        status = "Copie terminée."
+                    }
+                    refreshKey++
+                }
+            } catch (e: Exception) {
+                status = "Opération impossible. Vérifiez les autorisations."
+            }
+        } else {
+            status = "Opération annulée."
+        }
+        fileToTransfer = null
     }
 
     val visibleFiles = remember(currentDirectory, refreshKey, searchText, sortMode) {
@@ -180,6 +220,26 @@ private fun MKExplorerApp() {
                         }
                     )
                 }
+                if (showMoveConfirmation) {
+                    AlertDialog(
+                        onDismissRequest = { showMoveConfirmation = false; fileToTransfer = null },
+                        title = { Text("Confirmer le déplacement") },
+                        text = { Text("L'élément sera d'abord copié. L'original ne sera supprimé que si la copie est réussie. Confirmer ?") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                showMoveConfirmation = false
+                                transferMode = "Déplacer"
+                                destinationPicker.launch(null)
+                            }) { Text("Continuer") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = {
+                                showMoveConfirmation = false
+                                fileToTransfer = null
+                            }) { Text("Annuler") }
+                        }
+                    )
+                }
                 if (visibleFiles.isEmpty()) {
                     Text(
                         if (currentDirectory == null) "Sélectionnez un dossier pour afficher son contenu."
@@ -241,6 +301,15 @@ private fun MKExplorerApp() {
                                         Text(formatSize(file.length()), style = MaterialTheme.typography.bodySmall)
                                     }
                                     TextButton(onClick = {
+                                        fileToTransfer = file
+                                        transferMode = "Copier"
+                                        destinationPicker.launch(null)
+                                    }) { Text("Copier") }
+                                    TextButton(onClick = {
+                                        fileToTransfer = file
+                                        showMoveConfirmation = true
+                                    }) { Text("Déplacer") }
+                                    TextButton(onClick = {
                                         fileToRename = file
                                         renameText = file.name ?: ""
                                     }) { Text("Renommer") }
@@ -251,11 +320,53 @@ private fun MKExplorerApp() {
                     }
                 }
                 Text(
-                    "Protection : le renommage est disponible. La suppression reste désactivée sans confirmation.",
+                    "Protection : copie disponible ; déplacement avec confirmation. Suppression indépendante désactivée.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
         }
+    }
+}
+
+private fun isInsideSource(source: DocumentFile, destination: DocumentFile): Boolean {
+    if (!source.isDirectory) return false
+    var current: DocumentFile? = destination
+    while (current != null) {
+        if (current.uri == source.uri) return true
+        current = current.parentFile
+    }
+    return false
+}
+
+private fun copyDocumentFile(
+    source: DocumentFile,
+    destinationDirectory: DocumentFile,
+    context: android.content.Context
+): Boolean {
+    val name = source.name ?: return false
+    if (destinationDirectory.findFile(name) != null) return false
+    return try {
+        if (source.isDirectory) {
+            val newDirectory = destinationDirectory.createDirectory(name) ?: return false
+            for (child in source.listFiles()) {
+                if (!copyDocumentFile(child, newDirectory, context)) return false
+            }
+            true
+        } else {
+            val extension = name.substringAfterLast('.', "").lowercase()
+            val mime = context.contentResolver.getType(source.uri)
+                ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+                ?: "application/octet-stream"
+            val target = destinationDirectory.createFile(mime, name) ?: return false
+            val input = context.contentResolver.openInputStream(source.uri) ?: return false
+            val output = context.contentResolver.openOutputStream(target.uri) ?: return false
+            input.use { inputStream ->
+                output.use { outputStream -> inputStream.copyTo(outputStream) }
+            }
+            true
+        }
+    } catch (e: Exception) {
+        false
     }
 }
 
