@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -52,7 +53,7 @@ import java.util.Date
 import java.util.Locale
 
 private data class InstalledApp(val label: String, val packageName: String)
-private data class StorageFinding(val name: String, val reason: String)
+private data class StorageFinding(val name: String, val reason: String, val uri: Uri)
 private data class StorageScanResult(
     val fileCount: Int,
     val folderCount: Int,
@@ -93,6 +94,7 @@ private fun MKExplorerApp() {
     var showStorageScan by remember { mutableStateOf(false) }
     var isStorageScanning by remember { mutableStateOf(false) }
     var storageScanResult by remember { mutableStateOf<StorageScanResult?>(null) }
+    var fileToCheckOnline by remember { mutableStateOf<StorageFinding?>(null) }
     val coroutineScope = rememberCoroutineScope()
     val historyPrefs = remember { context.getSharedPreferences("mk_security_history", android.content.Context.MODE_PRIVATE) }
     val scanHistory = remember(showDashboard, showSecurity) {
@@ -416,6 +418,32 @@ private fun MKExplorerApp() {
                         }
                     ) { Text(if (isStorageScanning) "Analyse en cours…" else "Lancer l’analyse") }
                     if (isStorageScanning) Text("Parcours du dossier et de ses sous-dossiers…")
+                    val onlineTarget = fileToCheckOnline
+                    if (onlineTarget != null) {
+                        AlertDialog(
+                            onDismissRequest = { fileToCheckOnline = null },
+                            title = { Text("Vérification en ligne") },
+                            text = { Text("MK Explorer calculera l’empreinte SHA-256 du fichier et ouvrira VirusTotal pour rechercher une réputation connue. Le fichier lui-même ne sera pas envoyé. Continuer ?") },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    fileToCheckOnline = null
+                                    coroutineScope.launch {
+                                        val hash = withContext(Dispatchers.IO) { sha256File(context, onlineTarget.uri) }
+                                        if (hash == null) {
+                                            status = "Impossible de lire le fichier pour calculer son empreinte."
+                                        } else {
+                                            try {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.virustotal.com/gui/search/$hash")))
+                                            } catch (e: Exception) {
+                                                status = "Ouverture de la vérification en ligne impossible."
+                                            }
+                                        }
+                                    }
+                                }) { Text("Continuer") }
+                            },
+                            dismissButton = { TextButton(onClick = { fileToCheckOnline = null }) { Text("Annuler") } }
+                        )
+                    }
                     storageScanResult?.let { result ->
                         Text("Résultat de l’analyse", style = MaterialTheme.typography.titleMedium)
                         Text("${result.fileCount} fichier(s) • ${result.folderCount} dossier(s)")
@@ -433,6 +461,9 @@ private fun MKExplorerApp() {
                                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                         Text(finding.name, style = MaterialTheme.typography.bodyLarge)
                                         Text(finding.reason, style = MaterialTheme.typography.bodySmall)
+                                        TextButton(onClick = { fileToCheckOnline = finding }) {
+                                            Text("Vérifier la réputation en ligne")
+                                        }
                                     }
                                     Divider()
                                 }
@@ -646,6 +677,24 @@ private fun MKExplorerApp() {
     }
 }
 
+private fun sha256File(context: android.content.Context, uri: Uri): String? {
+    return try {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val input = context.contentResolver.openInputStream(uri) ?: return null
+        input.use { stream ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        digest.digest().joinToString("") { "%02x".format(it) }
+    } catch (e: Exception) {
+        null
+    }
+}
+
 private fun scanStorageTree(root: DocumentFile): StorageScanResult {
     val pending = ArrayDeque<DocumentFile>()
     pending.add(root)
@@ -682,7 +731,7 @@ private fun scanStorageTree(root: DocumentFile): StorageScanResult {
                     extension in packageExtensions -> "Paquet Android (APK) : vérifier sa source avant installation."
                     else -> null
                 }
-                if (reason != null && findings.size < 200) findings.add(StorageFinding(name, reason))
+                if (reason != null && findings.size < 200) findings.add(StorageFinding(name, reason, child.uri))
             }
         }
     }
