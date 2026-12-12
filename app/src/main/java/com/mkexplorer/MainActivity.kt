@@ -189,7 +189,7 @@ private fun MKExplorerApp() {
         fileToTransfer = null
     }
 
-    val visibleFiles = remember(currentDirectory, refreshKey, searchText, sortMode) {
+    val visibleFiles = remember(currentDirectory, refreshKey, searchText, sortMode, showFavoritesOnly, favorites) {
         val files = currentDirectory?.listFiles()?.toList() ?: emptyList()
         val matching = files.filter {
             (it.name ?: "").contains(searchText.trim(), ignoreCase = true) &&
@@ -759,6 +759,24 @@ private fun MKExplorerApp() {
                                     if (!file.isDirectory) {
                                         Text(formatSize(file.length()), style = MaterialTheme.typography.bodySmall)
                                     }
+                                    TextButton(onClick = {
+                                        val updated = favoritesPrefs.getStringSet("uris", emptySet())?.toMutableSet() ?: mutableSetOf()
+                                        if (!updated.add(file.uri.toString())) updated.remove(file.uri.toString())
+                                        favoritesPrefs.edit().putStringSet("uris", updated).apply()
+                                        refreshKey++
+                                        status = if (file.uri.toString() in updated) "Ajouté aux favoris." else "Retiré des favoris."
+                                    }) { Text(if (file.uri.toString() in favorites) "★ Favori" else "☆ Favori") }
+                                    TextButton(onClick = { detailsFile = file }) { Text("Détails") }
+                                    if (!file.isDirectory) TextButton(onClick = {
+                                        try {
+                                            val send = Intent(Intent.ACTION_SEND).apply {
+                                                type = context.contentResolver.getType(file.uri) ?: "*/*"
+                                                putExtra(Intent.EXTRA_STREAM, file.uri)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(Intent.createChooser(send, "Partager avec"))
+                                        } catch (_: Exception) { status = "Partage impossible." }
+                                    }) { Text("Partager") }
                                     TextButton(onClick = {
                                         fileToTransfer = file
                                         transferMode = "Copier"
