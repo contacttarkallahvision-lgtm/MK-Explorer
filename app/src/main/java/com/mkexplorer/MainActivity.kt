@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
@@ -90,6 +93,13 @@ private fun MKExplorerApp() {
     var showMoveConfirmation by remember { mutableStateOf(false) }
     var fileToDelete by remember { mutableStateOf<DocumentFile?>(null) }
     var showApps by remember { mutableStateOf(false) }
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var createFolderMode by remember { mutableStateOf(true) }
+    var newItemName by remember { mutableStateOf("") }
+    var showFavoritesOnly by remember { mutableStateOf(false) }
+    var detailsFile by remember { mutableStateOf<DocumentFile?>(null) }
+    val favoritesPrefs = remember { context.getSharedPreferences("mk_favorites", android.content.Context.MODE_PRIVATE) }
+    val favorites = remember(refreshKey) { favoritesPrefs.getStringSet("uris", emptySet())?.toSet() ?: emptySet() }
     var showSecurity by remember { mutableStateOf(false) }
     var showDashboard by remember { mutableStateOf(false) }
     var showStorageScan by remember { mutableStateOf(false) }
@@ -182,7 +192,8 @@ private fun MKExplorerApp() {
     val visibleFiles = remember(currentDirectory, refreshKey, searchText, sortMode) {
         val files = currentDirectory?.listFiles()?.toList() ?: emptyList()
         val matching = files.filter {
-            (it.name ?: "").contains(searchText.trim(), ignoreCase = true)
+            (it.name ?: "").contains(searchText.trim(), ignoreCase = true) &&
+                (!showFavoritesOnly || it.uri.toString() in favorites)
         }
         val sorted = when (sortMode) {
             "Taille" -> matching.sortedByDescending { if (it.isDirectory) -1L else it.length() }
@@ -215,8 +226,23 @@ private fun MKExplorerApp() {
                 modifier = Modifier.fillMaxSize().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    shape = MaterialTheme.shapes.extraLarge
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("MK EXPLORER", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Text("Vos fichiers. Votre espace.", style = MaterialTheme.typography.headlineSmall)
+                        Text("Organisez, retrouvez et partagez vos fichiers en un seul endroit.", style = MaterialTheme.typography.bodyMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { folderPicker.launch(null) }) { Text("Importer un dossier") }
+                            OutlinedButton(onClick = { showCreateDialog = true; createFolderMode = true; newItemName = "" }, enabled = currentDirectory != null) { Text("Nouveau +") }
+                        }
+                    }
+                }
                 TopAppBar(
-                    title = { Text("MK Explorer 2.2") },
+                    title = { Text("MK Explorer 2.3") },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -261,6 +287,17 @@ private fun MKExplorerApp() {
                         }
                     }
                 }
+                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("EMPLACEMENT ACTUEL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(folderLabel, style = MaterialTheme.typography.titleMedium)
+                        Text(currentDirectory?.uri?.lastPathSegment ?: "Aucun emplacement ouvert", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showFavoritesOnly = !showFavoritesOnly }) { Text(if (showFavoritesOnly) "Tous les fichiers" else "★ Favoris") }
+                    OutlinedButton(onClick = { showCreateDialog = true; createFolderMode = true; newItemName = "" }, enabled = currentDirectory != null) { Text("Créer") }
+                }
                 Text(folderLabel, style = MaterialTheme.typography.titleMedium)
                 Text(
                     currentDirectory?.name ?: "Aucun emplacement ouvert",
@@ -304,6 +341,56 @@ private fun MKExplorerApp() {
                             }) { Text("Effacer") }
                         },
                         dismissButton = { TextButton(onClick = { showClearHistoryConfirmation = false }) { Text("Annuler") } }
+                    )
+                }
+                if (showCreateDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showCreateDialog = false },
+                        title = { Text(if (createFolderMode) "Créer un dossier" else "Créer un fichier") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = { createFolderMode = true }) { Text("Dossier") }
+                                    TextButton(onClick = { createFolderMode = false }) { Text("Fichier") }
+                                }
+                                OutlinedTextField(value = newItemName, onValueChange = { newItemName = it }, label = { Text("Nom") }, singleLine = true)
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                val parent = currentDirectory
+                                val name = newItemName.trim()
+                                if (parent == null || name.isBlank() || name.contains("/") || name.contains("\\")) {
+                                    status = "Nom ou emplacement invalide."
+                                } else {
+                                    val created = try {
+                                        if (createFolderMode) parent.createDirectory(name)
+                                        else parent.createFile("application/octet-stream", name)
+                                    } catch (_: Exception) { null }
+                                    status = if (created != null) "Élément créé." else "Création impossible ou nom déjà utilisé."
+                                    refreshKey++
+                                }
+                                showCreateDialog = false
+                            }) { Text("Créer") }
+                        },
+                        dismissButton = { TextButton(onClick = { showCreateDialog = false }) { Text("Annuler") } }
+                    )
+                }
+                if (detailsFile != null) {
+                    val f = detailsFile
+                    AlertDialog(
+                        onDismissRequest = { detailsFile = null },
+                        title = { Text("Propriétés") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(f?.name ?: "Sans nom", style = MaterialTheme.typography.titleMedium)
+                                Text(if (f?.isDirectory == true) "Type : Dossier" else "Type : Fichier")
+                                Text("Taille : " + formatSize(f?.length() ?: 0L))
+                                Text("Modifié : " + SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(f?.lastModified() ?: 0L)))
+                                Text("Emplacement : " + (f?.parentFile?.name ?: "Inconnu"))
+                            }
+                        },
+                        confirmButton = { TextButton(onClick = { detailsFile = null }) { Text("Fermer") } }
                     )
                 }
                 if (fileToRename != null) {
