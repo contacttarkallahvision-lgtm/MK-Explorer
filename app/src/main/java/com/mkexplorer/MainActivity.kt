@@ -113,6 +113,7 @@ private fun MKExplorerApp() {
     val selectedItems = remember { mutableStateListOf<DocumentFile>() }
     var selectionMode by remember { mutableStateOf(false) }
     var showBulkDeleteConfirmation by remember { mutableStateOf(false) }
+    var showBulkMoveConfirmation by remember { mutableStateOf(false) }
     val favoritesPrefs = remember { context.getSharedPreferences("mk_favorites", android.content.Context.MODE_PRIVATE) }
     val favorites = remember(refreshKey) { favoritesPrefs.getStringSet("uris", emptySet())?.toSet() ?: emptySet() }
     var showSecurity by remember { mutableStateOf(false) }
@@ -198,6 +199,8 @@ private fun MKExplorerApp() {
                     }
                 } else {
                     var copiedCount = 0
+                    var movedCount = 0
+                    var copyOnlyCount = 0
                     var skippedCount = 0
                     sources.forEach { item ->
                         val name = item.name ?: ""
@@ -205,12 +208,20 @@ private fun MKExplorerApp() {
                         if (name.isBlank() || invalidDestination || destination.findFile(name) != null) {
                             skippedCount++
                         } else if (copyDocumentFile(item, destination, context)) {
-                            copiedCount++
+                            if (transferMode == "Déplacer") {
+                                if (try { item.delete() } catch (_: Exception) { false }) movedCount++
+                                else copyOnlyCount++
+                            } else {
+                                copiedCount++
+                            }
                         } else {
+                            try { destination.findFile(name)?.delete() } catch (_: Exception) { }
                             skippedCount++
                         }
                     }
-                    status = "$copiedCount élément(s) copié(s), $skippedCount ignoré(s). Les originaux sont conservés."
+                    status = if (transferMode == "Déplacer")
+                        "$movedCount élément(s) déplacé(s), $copyOnlyCount copié(s) sans suppression de l'original, $skippedCount ignoré(s)."
+                    else "$copiedCount élément(s) copié(s), $skippedCount ignoré(s). Les originaux sont conservés."
                     pendingTransfers.clear()
                     selectedItems.clear()
                     selectionMode = false
@@ -390,11 +401,28 @@ private fun MKExplorerApp() {
                                 TextButton(onClick = { selectedItems.clear() }) { Text("Effacer la sélection") }
                                 TextButton(onClick = { showBulkDeleteConfirmation = true }, enabled = selectedItems.isNotEmpty()) { Text("Supprimer") }
                                 TextButton(onClick = { pendingTransfers.clear(); pendingTransfers.addAll(selectedItems); transferMode = "Copier"; destinationPicker.launch(null) }, enabled = selectedItems.isNotEmpty()) { Text("Copier vers…") }
+                                TextButton(onClick = { pendingTransfers.clear(); pendingTransfers.addAll(selectedItems); transferMode = "Déplacer"; showBulkMoveConfirmation = true }, enabled = selectedItems.isNotEmpty()) { Text("Déplacer vers…") }
                             }
                         }
                     }
                 } else {
                     TextButton(onClick = { selectionMode = true; selectedItems.clear() }) { Text("Activer la sélection multiple") }
+                }
+                if (showBulkMoveConfirmation) {
+                    AlertDialog(
+                        onDismissRequest = { showBulkMoveConfirmation = false; pendingTransfers.clear() },
+                        title = { Text("Confirmer le déplacement groupé") },
+                        text = { Text("Les ${pendingTransfers.size} élément(s) seront copiés vers le dossier choisi. Chaque original ne sera supprimé qu'après vérification de sa copie. Continuer ?") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                showBulkMoveConfirmation = false
+                                destinationPicker.launch(null)
+                            }) { Text("Choisir la destination") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showBulkMoveConfirmation = false; pendingTransfers.clear() }) { Text("Annuler") }
+                        }
+                    )
                 }
                 if (showBulkDeleteConfirmation) {
                     AlertDialog(
