@@ -3,6 +3,7 @@ package com.mkexplorer
 import android.net.Uri
 import android.content.Intent
 import android.webkit.MimeTypeMap
+import android.provider.Settings
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -38,6 +39,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 
+private data class InstalledApp(val label: String, val packageName: String)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,6 +66,21 @@ private fun MKExplorerApp() {
     var transferMode by remember { mutableStateOf("Copier") }
     var showMoveConfirmation by remember { mutableStateOf(false) }
     var fileToDelete by remember { mutableStateOf<DocumentFile?>(null) }
+    var showApps by remember { mutableStateOf(false) }
+    val installedApps = remember(showApps) {
+        if (!showApps) emptyList() else {
+            val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            context.packageManager.queryIntentActivities(launcherIntent, 0)
+                .mapNotNull { info ->
+                    val packageName = info.activityInfo?.packageName ?: return@mapNotNull null
+                    if (packageName == context.packageName) null else InstalledApp(
+                        info.loadLabel(context.packageManager).toString(), packageName
+                    )
+                }
+                .distinctBy { it.packageName }
+                .sortedBy { it.label.lowercase() }
+        }
+    }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -143,6 +161,10 @@ private fun MKExplorerApp() {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 TopAppBar(title = { Text("MK Explorer 2.2") })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { showApps = false }) { Text("Fichiers") }
+                    Button(onClick = { showApps = true }) { Text("Applications") }
+                }
                 Text("Explorateur de fichiers", style = MaterialTheme.typography.headlineSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { folderPicker.launch(null) }) {
@@ -269,7 +291,46 @@ private fun MKExplorerApp() {
                         }
                     )
                 }
-                if (visibleFiles.isEmpty()) {
+                if (showApps) {
+                    Text("Applications installées", style = MaterialTheme.typography.titleMedium)
+                    Text("Applications accessibles depuis le lanceur Android.", style = MaterialTheme.typography.bodySmall)
+                    if (installedApps.isEmpty()) {
+                        Text("Aucune application de lancement trouvée.")
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            items(installedApps) { app ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(app.label, style = MaterialTheme.typography.bodyLarge)
+                                        Text(app.packageName, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Column {
+                                        TextButton(onClick = {
+                                            val launch = context.packageManager.getLaunchIntentForPackage(app.packageName)
+                                            if (launch != null) {
+                                                try { context.startActivity(launch) }
+                                                catch (e: Exception) { status = "Ouverture impossible." }
+                                            } else status = "Cette application ne peut pas être lancée."
+                                        }) { Text("Ouvrir") }
+                                        TextButton(onClick = {
+                                            try {
+                                                context.startActivity(Intent(
+                                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                    Uri.parse("package:${app.packageName}")
+                                                ))
+                                            } catch (e: Exception) { status = "Fiche système indisponible." }
+                                        }) { Text("Informations") }
+                                    }
+                                }
+                                Divider()
+                            }
+                        }
+                    }
+                    Text("La désactivation ou l'archivage dépend d'Android, du fabricant et de l'application. Consultez la fiche système pour connaître les actions autorisées.", style = MaterialTheme.typography.bodySmall)
+                } else if (visibleFiles.isEmpty()) {
                     Text(
                         if (currentDirectory == null) "Sélectionnez un dossier pour afficher son contenu."
                         else if (searchText.isNotBlank()) "Aucun résultat pour cette recherche."
