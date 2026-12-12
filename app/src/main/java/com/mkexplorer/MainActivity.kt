@@ -32,6 +32,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -43,6 +47,15 @@ import java.util.Date
 import java.util.Locale
 
 private data class InstalledApp(val label: String, val packageName: String)
+private data class StorageFinding(val name: String, val reason: String)
+private data class StorageScanResult(
+    val fileCount: Int,
+    val folderCount: Int,
+    val totalBytes: Long,
+    val hiddenCount: Int,
+    val findings: List<StorageFinding>,
+    val truncated: Boolean
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,6 +85,10 @@ private fun MKExplorerApp() {
     var showApps by remember { mutableStateOf(false) }
     var showSecurity by remember { mutableStateOf(false) }
     var showDashboard by remember { mutableStateOf(false) }
+    var showStorageScan by remember { mutableStateOf(false) }
+    var isStorageScanning by remember { mutableStateOf(false) }
+    var storageScanResult by remember { mutableStateOf<StorageScanResult?>(null) }
+    val coroutineScope = rememberCoroutineScope()
     val historyPrefs = remember { context.getSharedPreferences("mk_security_history", android.content.Context.MODE_PRIVATE) }
     val scanHistory = remember(showDashboard, showSecurity) {
         historyPrefs.getStringSet("entries", emptySet())?.toList()?.sortedDescending() ?: emptyList()
@@ -171,13 +188,14 @@ private fun MKExplorerApp() {
             ) {
                 TopAppBar(title = { Text("MK Explorer 2.2") })
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(onClick = { showApps = false; showSecurity = false; showDashboard = false }) { Text("Fichiers") }
-                    Button(onClick = { showApps = true; showSecurity = false; showDashboard = false }) { Text("Applications") }
+                    Button(onClick = { showApps = false; showSecurity = false; showDashboard = false; showStorageScan = false }) { Text("Fichiers") }
+                    Button(onClick = { showApps = true; showSecurity = false; showDashboard = false; showStorageScan = false }) { Text("Applications") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(onClick = {
                         showApps = false
                         showDashboard = false
+                        showStorageScan = false
                         val summary = securityScanSummary(context)
                         val entry = "${System.currentTimeMillis()}|${summary.first}|${summary.second}"
                         val updated = (historyPrefs.getStringSet("entries", emptySet()) ?: emptySet()).toMutableSet()
@@ -185,7 +203,10 @@ private fun MKExplorerApp() {
                         historyPrefs.edit().putStringSet("entries", updated).apply()
                         showSecurity = true
                     }) { Text("Sécurité") }
-                    Button(onClick = { showApps = false; showSecurity = false; showDashboard = true }) { Text("Tableau de bord") }
+                    Button(onClick = { showApps = false; showSecurity = false; showDashboard = true; showStorageScan = false }) { Text("Tableau de bord") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = { showApps = false; showSecurity = false; showDashboard = false; showStorageScan = true }) { Text("Analyser le stockage") }
                 }
                 Text("Explorateur de fichiers", style = MaterialTheme.typography.headlineSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -343,6 +364,57 @@ private fun MKExplorerApp() {
                         showDashboard = true
                     }) { Text("Effacer l'historique") }
                     Text("Cet historique résume les analyses lancées depuis MK Explorer. Il ne prouve pas qu'une application est malveillante.", style = MaterialTheme.typography.bodySmall)
+                } else if (showStorageScan) {
+                    Text("Analyse locale du stockage", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Analyse le dossier sélectionné et ses sous-dossiers. Les éléments signalés sont des fichiers à examiner, pas des virus confirmés. Aucune donnée n’est envoyée sur Internet.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Button(
+                        enabled = !isStorageScanning,
+                        onClick = {
+                            val selectedRoot = rootUri?.let { DocumentFile.fromTreeUri(context, it) }
+                            if (selectedRoot == null) {
+                                status = "Choisissez d’abord un dossier dans l’onglet Fichiers."
+                            } else {
+                                isStorageScanning = true
+                                storageScanResult = null
+                                coroutineScope.launch {
+                                    val result = withContext(Dispatchers.IO) { scanStorageTree(selectedRoot) }
+                                    storageScanResult = result
+                                    isStorageScanning = false
+                                }
+                            }
+                        }
+                    ) { Text(if (isStorageScanning) "Analyse en cours…" else "Lancer l’analyse") }
+                    if (isStorageScanning) Text("Parcours du dossier et de ses sous-dossiers…")
+                    storageScanResult?.let { result ->
+                        Text("Résultat de l’analyse", style = MaterialTheme.typography.titleMedium)
+                        Text("${result.fileCount} fichier(s) • ${result.folderCount} dossier(s)")
+                        Text("Taille totale : ${formatSize(result.totalBytes)}")
+                        Text("${result.hiddenCount} élément(s) masqué(s)")
+                        Text("${result.findings.size} élément(s) à examiner")
+                        if (result.truncated) {
+                            Text("Analyse partielle : limite de 20 000 éléments atteinte.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (result.findings.isEmpty()) {
+                            Text("Aucun type de fichier ciblé par cette vérification heuristique n’a été trouvé.")
+                        } else {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                items(result.findings) { finding ->
+                                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                        Text(finding.name, style = MaterialTheme.typography.bodyLarge)
+                                        Text(finding.reason, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Divider()
+                                }
+                            }
+                        }
+                        Text(
+                            "La vérification repère certains scripts, exécutables, paquets Android et doubles extensions. Elle ne lit pas le contenu des fichiers et ne remplace pas un antivirus.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 } else if (showSecurity) {
                     Text("Analyse locale des autorisations", style = MaterialTheme.typography.titleMedium)
                     Text(
@@ -544,6 +616,46 @@ private fun MKExplorerApp() {
             }
         }
     }
+}
+
+private fun scanStorageTree(root: DocumentFile): StorageScanResult {
+    val pending = ArrayDeque<DocumentFile>()
+    pending.add(root)
+    var fileCount = 0
+    var folderCount = 0
+    var totalBytes = 0L
+    var hiddenCount = 0
+    var visited = 0
+    val findings = mutableListOf<StorageFinding>()
+    val executableExtensions = setOf("dex", "jar", "so", "sh", "js", "vbs", "bat", "cmd", "ps1", "exe", "scr", "com")
+    val packageExtensions = setOf("apk")
+    while (pending.isNotEmpty() && visited < 20000) {
+        val directory = pending.removeFirst()
+        val children = try { directory.listFiles() } catch (e: Exception) { emptyArray() }
+        for (child in children) {
+            if (visited >= 20000) break
+            visited++
+            val name = child.name ?: "Élément sans nom"
+            if (name.startsWith(".")) hiddenCount++
+            if (child.isDirectory) {
+                folderCount++
+                pending.add(child)
+            } else {
+                fileCount++
+                totalBytes += child.length().coerceAtLeast(0L)
+                val parts = name.lowercase(Locale.ROOT).split(".")
+                val extension = parts.lastOrNull().orEmpty()
+                val reason = when {
+                    extension in executableExtensions -> "Fichier exécutable ou script : vérifier sa provenance."
+                    extension in packageExtensions -> "Paquet Android (APK) : vérifier sa source avant installation."
+                    parts.size >= 3 && parts[parts.lastIndex - 1] in setOf("pdf", "jpg", "jpeg", "png", "mp3", "mp4", "doc", "docx") && extension in executableExtensions + packageExtensions -> "Double extension pouvant masquer le type réel du fichier."
+                    else -> null
+                }
+                if (reason != null && findings.size < 200) findings.add(StorageFinding(name, reason))
+            }
+        }
+    }
+    return StorageScanResult(fileCount, folderCount, totalBytes, hiddenCount, findings, visited >= 20000 || pending.isNotEmpty())
 }
 
 private fun isInsideSource(source: DocumentFile, destination: DocumentFile): Boolean {
