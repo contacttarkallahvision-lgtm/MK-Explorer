@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Divider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -55,6 +57,8 @@ private fun MKExplorerApp() {
     var sortMode by remember { mutableStateOf("Nom") }
     val backStack = remember { mutableStateListOf<DocumentFile>() }
     var refreshKey by remember { mutableStateOf(0) }
+    var fileToRename by remember { mutableStateOf<DocumentFile?>(null) }
+    var renameText by remember { mutableStateOf("") }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -143,6 +147,39 @@ private fun MKExplorerApp() {
                     }
                 }
                 Divider()
+                if (fileToRename != null) {
+                    AlertDialog(
+                        onDismissRequest = { fileToRename = null },
+                        title = { Text("Renommer") },
+                        text = {
+                            OutlinedTextField(
+                                value = renameText,
+                                onValueChange = { renameText = it },
+                                label = { Text("Nouveau nom") },
+                                singleLine = true
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                val target = fileToRename
+                                val newName = renameText.trim()
+                                if (target != null && newName.isNotBlank() &&
+                                    !newName.contains("/") && !newName.contains("\\\\")
+                                ) {
+                                    val success = try { target.renameTo(newName) } catch (e: Exception) { false }
+                                    status = if (success) "Élément renommé." else "Renommage impossible. Vérifiez les autorisations et le nom."
+                                    refreshKey++
+                                } else {
+                                    status = "Nom invalide."
+                                }
+                                fileToRename = null
+                            }) { Text("Renommer") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { fileToRename = null }) { Text("Annuler") }
+                        }
+                    )
+                }
                 if (visibleFiles.isEmpty()) {
                     Text(
                         if (currentDirectory == null) "Sélectionnez un dossier pour afficher son contenu."
@@ -199,8 +236,14 @@ private fun MKExplorerApp() {
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
-                                if (!file.isDirectory) {
-                                    Text(formatSize(file.length()), style = MaterialTheme.typography.bodySmall)
+                                Column {
+                                    if (!file.isDirectory) {
+                                        Text(formatSize(file.length()), style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    TextButton(onClick = {
+                                        fileToRename = file
+                                        renameText = file.name ?: ""
+                                    }) { Text("Renommer") }
                                 }
                             }
                             Divider()
@@ -208,7 +251,7 @@ private fun MKExplorerApp() {
                     }
                 }
                 Text(
-                    "Protection : aucune suppression ni modification de fichier dans cette étape.",
+                    "Protection : le renommage est disponible. La suppression reste désactivée sans confirmation.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
