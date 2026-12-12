@@ -974,7 +974,8 @@ private fun createZipArchive(source: DocumentFile, destination: DocumentFile, co
     val baseName = (source.name ?: "archive").substringBeforeLast('.', source.name ?: "archive")
     val archive = try { destination.createFile("application/zip", "$baseName.zip") } catch (_: Exception) { null } ?: return false
     return try {
-        val output = context.contentResolver.openOutputStream(archive.uri) ?: return false
+        val output = context.contentResolver.openOutputStream(archive.uri)
+            ?: throw java.io.IOException("Unable to open ZIP output")
         ZipOutputStream(output.buffered()).use { zip ->
             fun addNode(node: DocumentFile, path: String) {
                 val name = node.name ?: "element"
@@ -985,7 +986,9 @@ private fun createZipArchive(source: DocumentFile, destination: DocumentFile, co
                     node.listFiles().forEach { addNode(it, entryPath) }
                 } else {
                     zip.putNextEntry(ZipEntry(entryPath))
-                    context.contentResolver.openInputStream(node.uri)?.use { it.copyTo(zip) }
+                    val input = context.contentResolver.openInputStream(node.uri)
+                        ?: throw java.io.IOException("Unable to read source file")
+                    input.use { it.copyTo(zip) }
                     zip.closeEntry()
                 }
             }
