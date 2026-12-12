@@ -53,7 +53,7 @@ Le dépôt contient un workflow GitHub Actions qui compile l'APK de débogage (a
 
 1. Ouvrir l'onglet Actions du dépôt.
 2. Choisir le dernier workflow Android build terminé avec succès.
-3. Télécharger l'artefact MK-Explorer-2.2-debug.
+3. Télécharger l'artefact MK-Explorer-2.3.0-debug.
 
 L'APK de débogage sert aux essais et à l'installation manuelle. Une publication Play Store nécessite une version release signée avec une clé de signature gérée par le propriétaire du projet.
 
