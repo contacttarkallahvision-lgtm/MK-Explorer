@@ -6,13 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 
@@ -39,19 +40,16 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class FileEntry(
-    val name: String,
-    val kind: String,
-    val detail: String
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MKExplorerApp() {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
+    var rootUri by remember { mutableStateOf<Uri?>(null) }
+    var currentDirectory by remember { mutableStateOf<DocumentFile?>(null) }
     var folderLabel by remember { mutableStateOf("Aucun dossier sélectionné") }
     var status by remember { mutableStateOf("Choisissez un dossier pour commencer.") }
-    val entries = remember { mutableStateListOf<FileEntry>() }
+    val backStack = remember { mutableStateListOf<DocumentFile>() }
+    var refreshKey by remember { mutableStateOf(0) }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -61,65 +59,106 @@ private fun MKExplorerApp() {
                 val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
                     android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 context.contentResolver.takePersistableUriPermission(uri, flags)
+                rootUri = uri
                 val root = DocumentFile.fromTreeUri(context, uri)
+                currentDirectory = root
+                backStack.clear()
                 folderLabel = root?.name ?: "Dossier sélectionné"
-                entries.clear()
-                root?.listFiles()
-                    ?.sortedWith(compareByDescending<DocumentFile> { it.isDirectory }.thenBy { it.name ?: "" })
-                    ?.forEach { document ->
-                        entries.add(
-                            FileEntry(
-                                name = document.name ?: "Sans nom",
-                                kind = if (document.isDirectory) "Dossier" else "Fichier",
-                                detail = if (document.isDirectory) "Dossier" else "${document.length()} octets"
-                            )
-                        )
-                    }
-                status = "${entries.size} élément(s) affiché(s)."
+                status = "Dossier prêt."
+                refreshKey++
             } catch (e: Exception) {
-                status = "Impossible d'accéder à ce dossier : vérifiez les autorisations."
+                status = "Accès refusé. Choisissez à nouveau le dossier."
             }
         }
+    }
+
+    val visibleFiles = remember(currentDirectory, refreshKey) {
+        currentDirectory?.listFiles()
+            ?.sortedWith(compareByDescending<DocumentFile> { it.isDirectory }.thenBy { it.name ?: "" })
+            ?.toList()
+            ?: emptyList()
     }
 
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 TopAppBar(title = { Text("MK Explorer 2.2") })
                 Text("Explorateur de fichiers", style = MaterialTheme.typography.headlineSmall)
-                Button(onClick = { folderPicker.launch(null) }) {
-                    Text("Choisir un dossier")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { folderPicker.launch(null) }) {
+                        Text("Choisir un dossier")
+                    }
+                    if (backStack.isNotEmpty()) {
+                        Button(onClick = {
+                            currentDirectory = backStack.removeAt(backStack.lastIndex)
+                            status = "Dossier précédent."
+                            refreshKey++
+                        }) {
+                            Text("Retour")
+                        }
+                    }
                 }
                 Text(folderLabel, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    currentDirectory?.name ?: "Aucun emplacement ouvert",
+                    style = MaterialTheme.typography.bodySmall
+                )
                 Text(status, style = MaterialTheme.typography.bodySmall)
                 Divider()
-                if (entries.isEmpty()) {
-                    Text("Aucun élément à afficher. Sélectionnez un dossier.")
+                if (visibleFiles.isEmpty()) {
+                    Text(
+                        if (currentDirectory == null) "Sélectionnez un dossier pour afficher son contenu."
+                        else "Ce dossier est vide ou son contenu n'est pas accessible."
+                    )
                 } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(entries) { entry ->
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(visibleFiles) { file ->
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = file.isDirectory) {
+                                        currentDirectory?.let { backStack.add(it) }
+                                        currentDirectory = file
+                                        status = "Dossier ouvert."
+                                        refreshKey++
+                                    }
+                                    .padding(vertical = 10.dp, horizontal = 4.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(entry.name, style = MaterialTheme.typography.bodyLarge)
-                                    Text(entry.kind, style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        (if (file.isDirectory) "📁 " else "📄 ") + (file.name ?: "Sans nom"),
+                                        style = MaterialTheme.typography.bodyLarge
+                                    )
+                                    Text(
+                                        if (file.isDirectory) "Dossier • toucher pour ouvrir" else "Fichier",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
                                 }
-                                Text(entry.detail, style = MaterialTheme.typography.bodySmall)
+                                if (!file.isDirectory) {
+                                    Text(formatSize(file.length()), style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                             Divider()
                         }
                     }
                 }
                 Text(
-                    "Protection : cette première version ne supprime ni ne modifie aucun fichier.",
+                    "Protection : aucune suppression ni modification de fichier dans cette étape.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
         }
     }
+}
+
+private fun formatSize(bytes: Long): String {
+    if (bytes < 1024) return "$bytes o"
+    val kb = bytes / 1024.0
+    if (kb < 1024) return String.format("%.1f Ko", kb)
+    val mb = kb / 1024.0
+    return String.format("%.1f Mo", mb)
 }
