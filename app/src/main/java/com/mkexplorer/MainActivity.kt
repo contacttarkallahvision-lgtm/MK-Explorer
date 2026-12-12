@@ -23,6 +23,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Divider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -180,13 +185,36 @@ private fun MKExplorerApp() {
         sorted.sortedByDescending { it.isDirectory }
     }
 
-    MaterialTheme {
-        Surface(modifier = Modifier.fillMaxSize()) {
+    val appColors = if (isSystemInDarkTheme()) {
+        darkColorScheme(
+            primary = Color(0xFF90CAF9),
+            secondary = Color(0xFF80CBC4),
+            tertiary = Color(0xFFFFCC80),
+            background = Color(0xFF101820),
+            surface = Color(0xFF18232D)
+        )
+    } else {
+        lightColorScheme(
+            primary = Color(0xFF1565C0),
+            secondary = Color(0xFF00897B),
+            tertiary = Color(0xFFEF6C00),
+            background = Color(0xFFF3F6FA),
+            surface = Color(0xFFFFFFFF)
+        )
+    }
+    MaterialTheme(colorScheme = appColors) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                TopAppBar(title = { Text("MK Explorer 2.2") })
+                TopAppBar(
+                    title = { Text("MK Explorer 2.2") },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(onClick = { showApps = false; showSecurity = false; showDashboard = false; showStorageScan = false }) { Text("Fichiers") }
                     Button(onClick = { showApps = true; showSecurity = false; showDashboard = false; showStorageScan = false }) { Text("Applications") }
