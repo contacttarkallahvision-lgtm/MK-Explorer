@@ -106,6 +106,7 @@ private fun MKExplorerApp() {
     var showHiddenFiles by remember { mutableStateOf(false) }
     var detailsFile by remember { mutableStateOf<DocumentFile?>(null) }
     val selectedItems = remember { mutableStateListOf<DocumentFile>() }
+    var selectionMode by remember { mutableStateOf(false) }
     var showBulkDeleteConfirmation by remember { mutableStateOf(false) }
     val favoritesPrefs = remember { context.getSharedPreferences("mk_favorites", android.content.Context.MODE_PRIVATE) }
     val favorites = remember(refreshKey) { favoritesPrefs.getStringSet("uris", emptySet())?.toSet() ?: emptySet() }
@@ -348,19 +349,20 @@ private fun MKExplorerApp() {
                         Text("Changer")
                     }
                 }
-                if (selectedItems.isNotEmpty()) {
+                if (selectionMode || selectedItems.isNotEmpty()) {
                     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("${selectedItems.size} élément(s) sélectionné(s)", style = MaterialTheme.typography.titleSmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TextButton(onClick = { visibleFiles.forEach { if (it !in selectedItems) selectedItems.add(it) } }) { Text("Tout sélectionner") }
-                                TextButton(onClick = { selectedItems.clear() }) { Text("Annuler") }
-                                TextButton(onClick = { showBulkDeleteConfirmation = true }) { Text("Supprimer") }
+                                TextButton(onClick = { selectedItems.clear(); selectionMode = false }) { Text("Terminer") }
+                                TextButton(onClick = { selectedItems.clear() }) { Text("Effacer la sélection") }
+                                TextButton(onClick = { showBulkDeleteConfirmation = true }, enabled = selectedItems.isNotEmpty()) { Text("Supprimer") }
                             }
                         }
                     }
                 } else {
-                    TextButton(onClick = { if (visibleFiles.isNotEmpty()) selectedItems.add(visibleFiles.first()) }) { Text("Activer la sélection multiple") }
+                    TextButton(onClick = { selectionMode = true; selectedItems.clear() }) { Text("Activer la sélection multiple") }
                 }
                 if (showBulkDeleteConfirmation) {
                     AlertDialog(
@@ -766,7 +768,9 @@ private fun MKExplorerApp() {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        if (file.isDirectory) {
+                                        if (selectionMode) {
+                                            if (file in selectedItems) selectedItems.remove(file) else selectedItems.add(file)
+                                        } else if (file.isDirectory) {
                                             currentDirectory?.let { backStack.add(it) }
                                             currentDirectory = file
                                             searchText = ""
@@ -799,7 +803,7 @@ private fun MKExplorerApp() {
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    TextButton(onClick = {
+                                    if (selectionMode) TextButton(onClick = {
                                         if (file in selectedItems) selectedItems.remove(file) else selectedItems.add(file)
                                     }) { Text(if (file in selectedItems) "✓ Sélectionné" else "+ Sélectionner") }
                                     Text(
