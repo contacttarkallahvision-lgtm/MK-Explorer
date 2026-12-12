@@ -14,6 +14,7 @@ Gestionnaire de fichiers Android conçu autour du fonctionnement local, de la tr
 - Partage des fichiers avec les applications Android.
 - Consultation des propriétés (type, taille, date et emplacement).
 - Favoris locaux pour retrouver rapidement des éléments.
+- Historique local des 20 derniers fichiers ouverts, avec réouverture rapide et effacement de la liste sans supprimer les fichiers.
 - Filtres par catégories : images, vidéos, audio, documents, archives et APK.
 - Affichage au choix en liste ou en grille à deux colonnes.
 - Affichage optionnel des fichiers cachés.
