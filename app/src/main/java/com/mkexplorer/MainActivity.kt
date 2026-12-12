@@ -100,6 +100,8 @@ private fun MKExplorerApp() {
     var createFolderMode by remember { mutableStateOf(true) }
     var newItemName by remember { mutableStateOf("") }
     var showFavoritesOnly by remember { mutableStateOf(false) }
+    var categoryFilter by remember { mutableStateOf("Tout") }
+    var showHiddenFiles by remember { mutableStateOf(false) }
     var detailsFile by remember { mutableStateOf<DocumentFile?>(null) }
     val favoritesPrefs = remember { context.getSharedPreferences("mk_favorites", android.content.Context.MODE_PRIVATE) }
     val favorites = remember(refreshKey) { favoritesPrefs.getStringSet("uris", emptySet())?.toSet() ?: emptySet() }
@@ -192,11 +194,13 @@ private fun MKExplorerApp() {
         fileToTransfer = null
     }
 
-    val visibleFiles = remember(currentDirectory, refreshKey, searchText, sortMode, showFavoritesOnly, favorites) {
+    val visibleFiles = remember(currentDirectory, refreshKey, searchText, sortMode, showFavoritesOnly, favorites, categoryFilter, showHiddenFiles) {
         val files = currentDirectory?.listFiles()?.toList() ?: emptyList()
         val matching = files.filter {
             (it.name ?: "").contains(searchText.trim(), ignoreCase = true) &&
-                (!showFavoritesOnly || it.uri.toString() in favorites)
+                (!showFavoritesOnly || it.uri.toString() in favorites) &&
+                (showHiddenFiles || !(it.name ?: "").startsWith(".")) &&
+                matchesFileCategory(it, categoryFilter)
         }
         val sorted = when (sortMode) {
             "Taille" -> matching.sortedByDescending { if (it.isDirectory) -1L else it.length() }
@@ -307,6 +311,17 @@ private fun MKExplorerApp() {
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(status, style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("Tout", "Images", "Vidéos", "Audio").forEach { category ->
+                        OutlinedButton(onClick = { categoryFilter = category }) { Text(if (categoryFilter == category) "• $category" else category) }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("Documents", "Archives", "APK").forEach { category ->
+                        OutlinedButton(onClick = { categoryFilter = category }) { Text(if (categoryFilter == category) "• $category" else category) }
+                    }
+                    OutlinedButton(onClick = { showHiddenFiles = !showHiddenFiles; refreshKey++ }) { Text(if (showHiddenFiles) "Masqués : oui" else "Masqués : non") }
+                }
                 OutlinedTextField(
                     value = searchText,
                     onValueChange = { searchText = it },
@@ -828,6 +843,21 @@ private fun MKExplorerApp() {
                 )
             }
         }
+    }
+}
+
+private fun matchesFileCategory(file: DocumentFile, category: String): Boolean {
+    if (category == "Tout") return true
+    if (file.isDirectory) return false
+    val ext = file.name?.substringAfterLast('.', "")?.lowercase(Locale.ROOT) ?: ""
+    return when (category) {
+        "Images" -> ext in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "svg")
+        "Vidéos" -> ext in setOf("mp4", "mkv", "avi", "mov", "webm", "3gp", "m4v")
+        "Audio" -> ext in setOf("mp3", "wav", "aac", "flac", "ogg", "m4a", "opus")
+        "Documents" -> ext in setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "rtf", "odt", "csv")
+        "Archives" -> ext in setOf("zip", "rar", "7z", "tar", "gz")
+        "APK" -> ext == "apk"
+        else -> true
     }
 }
 
