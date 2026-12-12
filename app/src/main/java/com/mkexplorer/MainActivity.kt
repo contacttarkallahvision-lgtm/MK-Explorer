@@ -674,9 +674,12 @@ private fun scanStorageTree(root: DocumentFile): StorageScanResult {
                 val parts = name.lowercase(Locale.ROOT).split(".")
                 val extension = parts.lastOrNull().orEmpty()
                 val reason = when {
+                    parts.size >= 3 &&
+                        parts[parts.lastIndex - 1] in setOf("pdf", "jpg", "jpeg", "png", "mp3", "mp4", "doc", "docx") &&
+                        extension in executableExtensions + packageExtensions ->
+                        "Double extension pouvant masquer le type réel du fichier."
                     extension in executableExtensions -> "Fichier exécutable ou script : vérifier sa provenance."
                     extension in packageExtensions -> "Paquet Android (APK) : vérifier sa source avant installation."
-                    parts.size >= 3 && parts[parts.lastIndex - 1] in setOf("pdf", "jpg", "jpeg", "png", "mp3", "mp4", "doc", "docx") && extension in executableExtensions + packageExtensions -> "Double extension pouvant masquer le type réel du fichier."
                     else -> null
                 }
                 if (reason != null && findings.size < 200) findings.add(StorageFinding(name, reason))
