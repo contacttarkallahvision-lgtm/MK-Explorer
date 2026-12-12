@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.OutlinedButton
@@ -104,6 +107,7 @@ private fun MKExplorerApp() {
     var showFavoritesOnly by remember { mutableStateOf(false) }
     var categoryFilter by remember { mutableStateOf("Tout") }
     var showHiddenFiles by remember { mutableStateOf(false) }
+    var gridMode by remember { mutableStateOf(false) }
     var detailsFile by remember { mutableStateOf<DocumentFile?>(null) }
     val selectedItems = remember { mutableStateListOf<DocumentFile>() }
     var selectionMode by remember { mutableStateOf(false) }
@@ -310,6 +314,7 @@ private fun MKExplorerApp() {
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { gridMode = !gridMode }) { Text(if (gridMode) "Vue liste" else "Vue grille") }
                     OutlinedButton(onClick = { showFavoritesOnly = !showFavoritesOnly }) { Text(if (showFavoritesOnly) "Tous les fichiers" else "★ Favoris") }
                     OutlinedButton(onClick = { showCreateDialog = true; createFolderMode = true; newItemName = "" }, enabled = currentDirectory != null) { Text("Créer") }
                 }
@@ -764,8 +769,63 @@ private fun MKExplorerApp() {
                         else if (searchText.isNotBlank()) "Aucun résultat pour cette recherche."
                         else "Ce dossier est vide ou son contenu n'est pas accessible."
                     )
+                } else if (gridMode) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        gridItems(visibleFiles) { file ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    if (selectionMode) {
+                                        if (file in selectedItems) selectedItems.remove(file) else selectedItems.add(file)
+                                    } else if (file.isDirectory) {
+                                        currentDirectory?.let { backStack.add(it) }
+                                        currentDirectory = file
+                                        folderLabel = file.name ?: "Dossier"
+                                        selectedItems.clear()
+                                        selectionMode = false
+                                        searchText = ""
+                                        status = "Dossier ouvert."
+                                        refreshKey++
+                                    } else {
+                                        val extension = file.name?.substringAfterLast('.', "")?.lowercase().orEmpty()
+                                        val mimeType = context.contentResolver.getType(file.uri)
+                                            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "*/*"
+                                        try {
+                                            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                setDataAndType(file.uri, mimeType)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(Intent.createChooser(viewIntent, "Ouvrir le fichier avec"))
+                                            status = "Ouverture du fichier..."
+                                        } catch (_: Exception) { status = "Aucune application compatible trouvée pour ce fichier." }
+                                    }
+                                }.padding(10.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (file in selectedItems) MaterialTheme.colorScheme.secondaryContainer
+                                        else MaterialTheme.colorScheme.surface
+                                )
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(if (file.isDirectory) "📁" else "📄", style = MaterialTheme.typography.headlineMedium)
+                                    Text(file.name ?: "Sans nom", style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                                    Text(if (file.isDirectory) "Dossier" else formatSize(file.length()), style = MaterialTheme.typography.bodySmall)
+                                    if (selectionMode) Text(if (file in selectedItems) "✓ Sélectionné" else "Sélectionner", style = MaterialTheme.typography.labelSmall)
+                                    TextButton(onClick = {
+                                        val updated = favoritesPrefs.getStringSet("uris", emptySet())?.toMutableSet() ?: mutableSetOf()
+                                        if (!updated.add(file.uri.toString())) updated.remove(file.uri.toString())
+                                        favoritesPrefs.edit().putStringSet("uris", updated).apply()
+                                        refreshKey++
+                                    }) { Text(if (file.uri.toString() in favorites) "★" else "☆") }
+                                }
+                            }
+                        }
+                    }
                 } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
                         items(visibleFiles) { file ->
                             Row(
                                 modifier = Modifier
