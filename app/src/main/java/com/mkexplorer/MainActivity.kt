@@ -97,6 +97,7 @@ private fun MKExplorerApp() {
     var fileToRename by remember { mutableStateOf<DocumentFile?>(null) }
     var renameText by remember { mutableStateOf("") }
     var fileToTransfer by remember { mutableStateOf<DocumentFile?>(null) }
+    val pendingTransfers = remember { mutableStateListOf<DocumentFile>() }
     var transferMode by remember { mutableStateOf("Copier") }
     var showMoveConfirmation by remember { mutableStateOf(false) }
     var fileToDelete by remember { mutableStateOf<DocumentFile?>(null) }
@@ -169,38 +170,60 @@ private fun MKExplorerApp() {
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         val source = fileToTransfer
-        if (uri != null && source != null) {
+        val sources = if (source != null) listOf(source) else pendingTransfers.toList()
+        if (uri != null && sources.isNotEmpty()) {
             try {
                 val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 context.contentResolver.takePersistableUriPermission(uri, flags)
                 val destination = DocumentFile.fromTreeUri(context, uri)
                 if (destination == null || !destination.isDirectory) {
                     status = "Dossier de destination inaccessible."
-                } else if (destination.uri == source.uri || isInsideSource(source, destination)) {
+                } else if (source != null && (destination.uri == source.uri || isInsideSource(source, destination))) {
                     status = "Destination invalide : choisissez un autre dossier."
-                } else if (destination.findFile(source.name ?: "") != null) {
-                    status = "Un élément portant ce nom existe déjà dans la destination."
-                } else {
-                    val copied = copyDocumentFile(source, destination, context)
-                    if (!copied) {
-                        try { destination.findFile(source.name ?: "")?.delete() } catch (_: Exception) { }
-                        status = "Copie incomplète ou impossible. Les éléments partiels ont été nettoyés si Android l'a autorisé ; l'original est conservé."
-                    } else if (transferMode == "Déplacer") {
-                        val deleted = try { source.delete() } catch (e: Exception) { false }
-                        status = if (deleted) "Déplacement terminé."
-                            else "Copie réussie, mais l'original est conservé : suppression impossible."
+                } else if (source != null) {
+                    if (destination.findFile(source.name ?: "") != null) {
+                        status = "Un élément portant ce nom existe déjà dans la destination."
                     } else {
-                        status = "Copie terminée."
+                        val copied = copyDocumentFile(source, destination, context)
+                        if (!copied) {
+                            try { destination.findFile(source.name ?: "")?.delete() } catch (_: Exception) { }
+                            status = "Copie incomplète ou impossible. L'original est conservé."
+                        } else if (transferMode == "Déplacer") {
+                            val deleted = try { source.delete() } catch (_: Exception) { false }
+                            status = if (deleted) "Déplacement terminé."
+                                else "Copie réussie, mais l'original est conservé : suppression impossible."
+                        } else {
+                            status = "Copie terminée."
+                        }
                     }
-                    refreshKey++
+                } else {
+                    var copiedCount = 0
+                    var skippedCount = 0
+                    sources.forEach { item ->
+                        val name = item.name ?: ""
+                        val invalidDestination = destination.uri == item.uri || isInsideSource(item, destination)
+                        if (name.isBlank() || invalidDestination || destination.findFile(name) != null) {
+                            skippedCount++
+                        } else if (copyDocumentFile(item, destination, context)) {
+                            copiedCount++
+                        } else {
+                            skippedCount++
+                        }
+                    }
+                    status = "$copiedCount élément(s) copié(s), $skippedCount ignoré(s). Les originaux sont conservés."
+                    pendingTransfers.clear()
+                    selectedItems.clear()
+                    selectionMode = false
                 }
-            } catch (e: Exception) {
+                refreshKey++
+            } catch (_: Exception) {
                 status = "Opération impossible. Vérifiez les autorisations."
             }
         } else {
             status = "Opération annulée."
         }
         fileToTransfer = null
+        pendingTransfers.clear()
     }
 
     val visibleFiles = remember(currentDirectory, refreshKey, searchText, sortMode, showFavoritesOnly, favorites, categoryFilter, showHiddenFiles) {
@@ -366,6 +389,7 @@ private fun MKExplorerApp() {
                                 TextButton(onClick = { selectedItems.clear(); selectionMode = false }) { Text("Terminer") }
                                 TextButton(onClick = { selectedItems.clear() }) { Text("Effacer la sélection") }
                                 TextButton(onClick = { showBulkDeleteConfirmation = true }, enabled = selectedItems.isNotEmpty()) { Text("Supprimer") }
+                                TextButton(onClick = { pendingTransfers.clear(); pendingTransfers.addAll(selectedItems); transferMode = "Copier"; destinationPicker.launch(null) }, enabled = selectedItems.isNotEmpty()) { Text("Copier vers…") }
                             }
                         }
                     }
