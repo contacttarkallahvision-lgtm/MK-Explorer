@@ -38,6 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private data class InstalledApp(val label: String, val packageName: String)
 
@@ -68,6 +71,11 @@ private fun MKExplorerApp() {
     var fileToDelete by remember { mutableStateOf<DocumentFile?>(null) }
     var showApps by remember { mutableStateOf(false) }
     var showSecurity by remember { mutableStateOf(false) }
+    var showDashboard by remember { mutableStateOf(false) }
+    val historyPrefs = remember { context.getSharedPreferences("mk_security_history", android.content.Context.MODE_PRIVATE) }
+    val scanHistory = remember(showDashboard, showSecurity) {
+        historyPrefs.getStringSet("entries", emptySet())?.toList()?.sortedDescending() ?: emptyList()
+    }
     val installedApps = remember(showApps, showSecurity) {
         if (!showApps && !showSecurity) emptyList() else {
             val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -162,10 +170,22 @@ private fun MKExplorerApp() {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 TopAppBar(title = { Text("MK Explorer 2.2") })
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { showApps = false; showSecurity = false }) { Text("Fichiers") }
-                    Button(onClick = { showApps = true; showSecurity = false }) { Text("Applications") }
-                    Button(onClick = { showApps = false; showSecurity = true }) { Text("Sécurité") }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = { showApps = false; showSecurity = false; showDashboard = false }) { Text("Fichiers") }
+                    Button(onClick = { showApps = true; showSecurity = false; showDashboard = false }) { Text("Applications") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = {
+                        showApps = false
+                        showDashboard = false
+                        val summary = securityScanSummary(context)
+                        val entry = "${System.currentTimeMillis()}|${summary.first}|${summary.second}"
+                        val updated = (historyPrefs.getStringSet("entries", emptySet()) ?: emptySet()).toMutableSet()
+                        updated.add(entry)
+                        historyPrefs.edit().putStringSet("entries", updated).apply()
+                        showSecurity = true
+                    }) { Text("Sécurité") }
+                    Button(onClick = { showApps = false; showSecurity = false; showDashboard = true }) { Text("Tableau de bord") }
                 }
                 Text("Explorateur de fichiers", style = MaterialTheme.typography.headlineSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -293,7 +313,37 @@ private fun MKExplorerApp() {
                         }
                     )
                 }
-                if (showSecurity) {
+                if (showDashboard) {
+                    Text("Tableau de bord de sécurité", style = MaterialTheme.typography.titleMedium)
+                    Text("Historique local des analyses", style = MaterialTheme.typography.bodyMedium)
+                    Text("Les données restent sur cet appareil et ne sont pas envoyées sur Internet.", style = MaterialTheme.typography.bodySmall)
+                    if (scanHistory.isEmpty()) {
+                        Text("Aucune analyse enregistrée. Ouvrez Sécurité pour lancer et enregistrer une analyse.")
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(scanHistory) { entry ->
+                                val parts = entry.split("|")
+                                val timestamp = parts.getOrNull(0)?.toLongOrNull() ?: 0L
+                                val appCount = parts.getOrNull(1) ?: "0"
+                                val alertCount = parts.getOrNull(2) ?: "0"
+                                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                    Text(
+                                        SimpleDateFormat("dd/MM/yyyy à HH:mm", Locale.getDefault()).format(Date(timestamp)),
+                                        style = MaterialTheme.typography.bodyLarge
+                                    )
+                                    Text("$appCount application(s) examinée(s)", style = MaterialTheme.typography.bodySmall)
+                                    Text("$alertCount application(s) avec autorisations sensibles déclarées", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Divider()
+                            }
+                        }
+                    }
+                    TextButton(onClick = {
+                        historyPrefs.edit().remove("entries").apply()
+                        showDashboard = true
+                    }) { Text("Effacer l'historique") }
+                    Text("Cet historique résume les analyses lancées depuis MK Explorer. Il ne prouve pas qu'une application est malveillante.", style = MaterialTheme.typography.bodySmall)
+                } else if (showSecurity) {
                     Text("Analyse locale des autorisations", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "Cette vérification examine les autorisations sensibles déclarées par les applications accessibles au lanceur. Une autorisation déclarée n'est pas nécessairement accordée ; ce contrôle ne constitue pas une détection antivirus.",
@@ -544,4 +594,42 @@ private fun formatSize(bytes: Long): String {
     if (kb < 1024) return String.format("%.1f Ko", kb)
     val mb = kb / 1024.0
     return String.format("%.1f Mo", mb)
+}
+
+private fun securityScanSummary(context: android.content.Context): Pair<Int, Int> {
+    val sensitivePermissions = setOf(
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.READ_CONTACTS",
+        "android.permission.WRITE_CONTACTS",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS",
+        "android.permission.SEND_SMS",
+        "android.permission.READ_CALL_LOG",
+        "android.permission.WRITE_CALL_LOG",
+        "android.permission.READ_PHONE_STATE",
+        "android.permission.CALL_PHONE",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.MANAGE_EXTERNAL_STORAGE",
+        "android.permission.REQUEST_INSTALL_PACKAGES"
+    )
+    val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    val apps = context.packageManager.queryIntentActivities(launcherIntent, 0)
+        .mapNotNull { it.activityInfo?.packageName }
+        .filter { it != context.packageName }
+        .distinct()
+    val flagged = apps.count { packageName ->
+        try {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(
+                packageName,
+                android.content.pm.PackageManager.GET_PERMISSIONS
+            ).requestedPermissions?.any { it in sensitivePermissions } == true
+        } catch (e: Exception) {
+            false
+        }
+    }
+    return apps.size to flagged
 }
