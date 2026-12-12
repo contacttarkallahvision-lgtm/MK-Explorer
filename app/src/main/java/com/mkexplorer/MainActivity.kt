@@ -329,6 +329,7 @@ private fun MKExplorerApp() {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(onClick = {
                         showApps = false
+                        showRecents = false
                         showDashboard = false
                         showStorageScan = false
                         val summary = securityScanSummary(context)
@@ -339,10 +340,10 @@ private fun MKExplorerApp() {
                         historyRefresh++
                         showSecurity = true
                     }) { Text("Sécurité") }
-                    Button(onClick = { showApps = false; showSecurity = false; showDashboard = true; showStorageScan = false }) { Text("Tableau de bord") }
+                    Button(onClick = { showApps = false; showRecents = false; showSecurity = false; showDashboard = true; showStorageScan = false }) { Text("Tableau de bord") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(onClick = { showApps = false; showSecurity = false; showDashboard = false; showStorageScan = true }) { Text("Analyser le stockage") }
+                    Button(onClick = { showApps = false; showRecents = false; showSecurity = false; showDashboard = false; showStorageScan = true }) { Text("Analyser le stockage") }
                 }
                 if (!showApps && !showRecents && !showSecurity && !showDashboard && !showStorageScan) {
                 Text("Explorateur de fichiers", style = MaterialTheme.typography.headlineSmall)
