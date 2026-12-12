@@ -1,4 +1,4 @@
-# MK Explorer 2.2
+# MK Explorer 2.3
 
 Gestionnaire de fichiers Android conçu autour du fonctionnement local, de la transparence et du respect des autorisations du système.
 
@@ -9,7 +9,12 @@ Gestionnaire de fichiers Android conçu autour du fonctionnement local, de la tr
 - Navigation dans les sous-dossiers et retour au dossier précédent.
 - Recherche par nom et tri par nom, taille ou date.
 - Ouverture des fichiers avec une application compatible.
+- Création de fichiers et de dossiers.
 - Renommage, copie et déplacement.
+- Partage des fichiers avec les applications Android.
+- Consultation des propriétés (type, taille, date et emplacement).
+- Favoris locaux pour retrouver rapidement des éléments.
+- Création et extraction d'archives ZIP, avec contrôle des chemins d'extraction.
 - Suppression uniquement après confirmation explicite.
 
 ### Applications
@@ -52,7 +57,7 @@ L'APK de débogage sert aux essais et à l'installation manuelle. Une publicatio
 ## Configuration Android
 
 - Application : com.mkexplorer
-- Version : 2.2.0
+- Version : 2.3.0
 - minSdk: 23
 - targetSdk: 35
-- versionCode: 2
+- versionCode: 3
