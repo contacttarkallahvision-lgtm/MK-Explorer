@@ -74,9 +74,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MKExplorerApp() {
     val context = LocalContext.current
-    var rootUri by remember { mutableStateOf<Uri?>(null) }
-    var currentDirectory by remember { mutableStateOf<DocumentFile?>(null) }
-    var folderLabel by remember { mutableStateOf("Aucun dossier sélectionné") }
+    val folderPrefs = remember { context.getSharedPreferences("mk_file_access", android.content.Context.MODE_PRIVATE) }
+    var rootUri by remember { mutableStateOf(folderPrefs.getString("root_uri", null)?.let(Uri::parse)) }
+    var currentDirectory by remember { mutableStateOf(rootUri?.let { DocumentFile.fromTreeUri(context, it) }) }
+    var folderLabel by remember { mutableStateOf(currentDirectory?.name ?: "Aucun dossier sélectionné") }
     var status by remember { mutableStateOf("Choisissez un dossier pour commencer.") }
     var searchText by remember { mutableStateOf("") }
     var sortMode by remember { mutableStateOf("Nom") }
@@ -95,9 +96,11 @@ private fun MKExplorerApp() {
     var isStorageScanning by remember { mutableStateOf(false) }
     var storageScanResult by remember { mutableStateOf<StorageScanResult?>(null) }
     var fileToCheckOnline by remember { mutableStateOf<StorageFinding?>(null) }
+    var showClearHistoryConfirmation by remember { mutableStateOf(false) }
+    var historyRefresh by remember { mutableStateOf(0) }
     val coroutineScope = rememberCoroutineScope()
     val historyPrefs = remember { context.getSharedPreferences("mk_security_history", android.content.Context.MODE_PRIVATE) }
-    val scanHistory = remember(showDashboard, showSecurity) {
+    val scanHistory = remember(showDashboard, showSecurity, historyRefresh) {
         historyPrefs.getStringSet("entries", emptySet())?.toList()?.sortedDescending() ?: emptyList()
     }
     val installedApps = remember(showApps, showSecurity) {
@@ -124,6 +127,7 @@ private fun MKExplorerApp() {
                     android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 context.contentResolver.takePersistableUriPermission(uri, flags)
                 rootUri = uri
+                folderPrefs.edit().putString("root_uri", uri.toString()).apply()
                 val root = DocumentFile.fromTreeUri(context, uri)
                 currentDirectory = root
                 backStack.clear()
@@ -155,7 +159,8 @@ private fun MKExplorerApp() {
                 } else {
                     val copied = copyDocumentFile(source, destination, context)
                     if (!copied) {
-                        status = "Copie incomplète ou impossible. L'original est conservé."
+                        try { destination.findFile(source.name ?: "")?.delete() } catch (_: Exception) { }
+                        status = "Copie incomplète ou impossible. Les éléments partiels ont été nettoyés si Android l'a autorisé ; l'original est conservé."
                     } else if (transferMode == "Déplacer") {
                         val deleted = try { source.delete() } catch (e: Exception) { false }
                         status = if (deleted) "Déplacement terminé."
@@ -231,6 +236,7 @@ private fun MKExplorerApp() {
                         val updated = (historyPrefs.getStringSet("entries", emptySet()) ?: emptySet()).toMutableSet()
                         updated.add(entry)
                         historyPrefs.edit().putStringSet("entries", updated).apply()
+                        historyRefresh++
                         showSecurity = true
                     }) { Text("Sécurité") }
                     Button(onClick = { showApps = false; showSecurity = false; showDashboard = true; showStorageScan = false }) { Text("Tableau de bord") }
@@ -238,6 +244,7 @@ private fun MKExplorerApp() {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(onClick = { showApps = false; showSecurity = false; showDashboard = false; showStorageScan = true }) { Text("Analyser le stockage") }
                 }
+                if (!showApps && !showSecurity && !showDashboard && !showStorageScan) {
                 Text("Explorateur de fichiers", style = MaterialTheme.typography.headlineSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { folderPicker.launch(null) }) {
@@ -283,6 +290,22 @@ private fun MKExplorerApp() {
                     }
                 }
                 Divider()
+                }
+                if (showClearHistoryConfirmation) {
+                    AlertDialog(
+                        onDismissRequest = { showClearHistoryConfirmation = false },
+                        title = { Text("Effacer l’historique ?") },
+                        text = { Text("Toutes les entrées locales de l’historique des analyses seront supprimées. Cette action est irréversible.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                historyPrefs.edit().remove("entries").apply()
+                                historyRefresh++
+                                showClearHistoryConfirmation = false
+                            }) { Text("Effacer") }
+                        },
+                        dismissButton = { TextButton(onClick = { showClearHistoryConfirmation = false }) { Text("Annuler") } }
+                    )
+                }
                 if (fileToRename != null) {
                     AlertDialog(
                         onDismissRequest = { fileToRename = null },
@@ -300,7 +323,7 @@ private fun MKExplorerApp() {
                                 val target = fileToRename
                                 val newName = renameText.trim()
                                 if (target != null && newName.isNotBlank() &&
-                                    !newName.contains("/") && !newName.contains("\\\\")
+                                    !newName.contains("/") && !newName.contains("\\")
                                 ) {
                                     val success = try { target.renameTo(newName) } catch (e: Exception) { false }
                                     status = if (success) "Élément renommé." else "Renommage impossible. Vérifiez les autorisations et le nom."
@@ -390,8 +413,7 @@ private fun MKExplorerApp() {
                         }
                     }
                     TextButton(onClick = {
-                        historyPrefs.edit().remove("entries").apply()
-                        showDashboard = true
+                        showClearHistoryConfirmation = true
                     }) { Text("Effacer l'historique") }
                     Text("Cet historique résume les analyses lancées depuis MK Explorer. Il ne prouve pas qu'une application est malveillante.", style = MaterialTheme.typography.bodySmall)
                 } else if (showStorageScan) {
@@ -549,6 +571,10 @@ private fun MKExplorerApp() {
                     )
                 } else if (showApps) {
                     Text("Applications installées", style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = {
+                        try { context.startActivity(Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)) }
+                        catch (e: Exception) { status = "Réglages des applications indisponibles." }
+                    }) { Text("Gérer les applications dans Android") }
                     Text("Applications accessibles depuis le lanceur Android.", style = MaterialTheme.typography.bodySmall)
                     if (installedApps.isEmpty()) {
                         Text("Aucune application de lancement trouvée.")
@@ -638,7 +664,7 @@ private fun MKExplorerApp() {
                                     )
                                     Text(
                                         if (file.isDirectory) "Dossier • toucher pour ouvrir"
-                                        else "Fichier • toucher pour ouvrir • modifié : ${file.lastModified()}",
+                                        else "Fichier • toucher pour ouvrir • modifié : " + SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(file.lastModified())),
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
