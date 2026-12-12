@@ -32,9 +32,10 @@ private fun MKExplorerApp() {
                 modifier = Modifier.fillMaxSize().padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                TopAppBar(title = { Text("MK Explorer 2.0") })
+                TopAppBar(title = { Text("MK Explorer 2.2") })
                 Text("Votre espace de fichiers", style = MaterialTheme.typography.headlineSmall)
-                Text("Le socle Android est initialisé. Les fonctions locales seront ajoutées en priorité.")
+                Text("Les fonctions essentielles seront conçues pour fonctionner hors ligne.")
+                Text("Les fonctions avancées pourront utiliser Internet lorsqu'il est disponible.")
                 Text("Sécurité : toute suppression devra être confirmée avant exécution.")
             }
         }
