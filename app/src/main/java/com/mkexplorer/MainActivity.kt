@@ -10,6 +10,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -311,12 +313,12 @@ private fun MKExplorerApp() {
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(status, style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                     listOf("Tout", "Images", "Vidéos", "Audio").forEach { category ->
                         OutlinedButton(onClick = { categoryFilter = category }) { Text(if (categoryFilter == category) "• $category" else category) }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                     listOf("Documents", "Archives", "APK").forEach { category ->
                         OutlinedButton(onClick = { categoryFilter = category }) { Text(if (categoryFilter == category) "• $category" else category) }
                     }
