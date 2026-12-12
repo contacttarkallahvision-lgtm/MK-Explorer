@@ -291,6 +291,9 @@ private fun MKExplorerApp() {
                     if (backStack.isNotEmpty()) {
                         Button(onClick = {
                             currentDirectory = backStack.removeAt(backStack.lastIndex)
+                            folderLabel = currentDirectory?.name ?: "Dossier sélectionné"
+                            selectedItems.clear()
+                            selectionMode = false
                             searchText = ""
                             status = "Dossier précédent."
                             refreshKey++
@@ -773,6 +776,9 @@ private fun MKExplorerApp() {
                                         } else if (file.isDirectory) {
                                             currentDirectory?.let { backStack.add(it) }
                                             currentDirectory = file
+                                            folderLabel = file.name ?: "Dossier"
+                                            selectedItems.clear()
+                                            selectionMode = false
                                             searchText = ""
                                             status = "Dossier ouvert."
                                             refreshKey++
