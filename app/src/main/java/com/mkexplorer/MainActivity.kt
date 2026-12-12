@@ -67,8 +67,9 @@ private fun MKExplorerApp() {
     var showMoveConfirmation by remember { mutableStateOf(false) }
     var fileToDelete by remember { mutableStateOf<DocumentFile?>(null) }
     var showApps by remember { mutableStateOf(false) }
-    val installedApps = remember(showApps) {
-        if (!showApps) emptyList() else {
+    var showSecurity by remember { mutableStateOf(false) }
+    val installedApps = remember(showApps, showSecurity) {
+        if (!showApps && !showSecurity) emptyList() else {
             val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             context.packageManager.queryIntentActivities(launcherIntent, 0)
                 .mapNotNull { info ->
@@ -162,8 +163,9 @@ private fun MKExplorerApp() {
             ) {
                 TopAppBar(title = { Text("MK Explorer 2.2") })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { showApps = false }) { Text("Fichiers") }
-                    Button(onClick = { showApps = true }) { Text("Applications") }
+                    Button(onClick = { showApps = false; showSecurity = false }) { Text("Fichiers") }
+                    Button(onClick = { showApps = true; showSecurity = false }) { Text("Applications") }
+                    Button(onClick = { showApps = false; showSecurity = true }) { Text("Sécurité") }
                 }
                 Text("Explorateur de fichiers", style = MaterialTheme.typography.headlineSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -291,7 +293,80 @@ private fun MKExplorerApp() {
                         }
                     )
                 }
-                if (showApps) {
+                if (showSecurity) {
+                    Text("Analyse locale des autorisations", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Cette vérification examine les autorisations sensibles déclarées par les applications accessibles au lanceur. Une autorisation déclarée n'est pas nécessairement accordée ; ce contrôle ne constitue pas une détection antivirus.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    val sensitivePermissions = setOf(
+                        "android.permission.CAMERA",
+                        "android.permission.RECORD_AUDIO",
+                        "android.permission.ACCESS_FINE_LOCATION",
+                        "android.permission.ACCESS_COARSE_LOCATION",
+                        "android.permission.READ_CONTACTS",
+                        "android.permission.WRITE_CONTACTS",
+                        "android.permission.READ_SMS",
+                        "android.permission.RECEIVE_SMS",
+                        "android.permission.SEND_SMS",
+                        "android.permission.READ_CALL_LOG",
+                        "android.permission.WRITE_CALL_LOG",
+                        "android.permission.READ_PHONE_STATE",
+                        "android.permission.CALL_PHONE",
+                        "android.permission.READ_EXTERNAL_STORAGE",
+                        "android.permission.MANAGE_EXTERNAL_STORAGE",
+                        "android.permission.REQUEST_INSTALL_PACKAGES"
+                    )
+                    val findings = installedApps.mapNotNull { app ->
+                        val requested = try {
+                            @Suppress("DEPRECATION")
+                            context.packageManager.getPackageInfo(
+                                app.packageName,
+                                android.content.pm.PackageManager.GET_PERMISSIONS
+                            ).requestedPermissions?.filter { it in sensitivePermissions } ?: emptyList()
+                        } catch (e: Exception) {
+                            emptyList()
+                        }
+                        if (requested.isEmpty()) null else app to requested
+                    }
+                    Text(
+                        "${findings.size} application(s) avec au moins une autorisation sensible déclarée.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (findings.isEmpty()) {
+                        Text("Aucune autorisation sensible de cette liste n'a été trouvée dans les applications visibles.")
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            items(findings) { finding ->
+                                val app = finding.first
+                                val permissions = finding.second
+                                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                                    Text(app.label, style = MaterialTheme.typography.bodyLarge)
+                                    Text(app.packageName, style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        permissions.joinToString(", ") { it.substringAfterLast(".") },
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    TextButton(onClick = {
+                                        try {
+                                            context.startActivity(Intent(
+                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                Uri.parse("package:${app.packageName}")
+                                            ))
+                                        } catch (e: Exception) {
+                                            status = "Fiche système indisponible."
+                                        }
+                                    }) { Text("Vérifier dans Android") }
+                                }
+                                Divider()
+                            }
+                        }
+                    }
+                    Text(
+                        "Limites : seules les applications visibles par Android et accessibles à cette version sont examinées. Une autorisation déclarée ne prouve pas un espionnage. Vérifiez les autorisations réellement accordées dans les paramètres Android.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                } else if (showApps) {
                     Text("Applications installées", style = MaterialTheme.typography.titleMedium)
                     Text("Applications accessibles depuis le lanceur Android.", style = MaterialTheme.typography.bodySmall)
                     if (installedApps.isEmpty()) {
