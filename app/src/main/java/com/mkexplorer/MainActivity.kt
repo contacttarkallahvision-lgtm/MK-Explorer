@@ -934,34 +934,91 @@ private fun createZipArchive(source: DocumentFile, destination: DocumentFile, co
 
 private fun extractZipArchive(archive: DocumentFile, destination: DocumentFile, context: android.content.Context): Pair<Boolean, Int> {
     var count = 0
-    return try {
+    var totalBytes = 0L
+    val created = mutableListOf<DocumentFile>()
+    var failed = false
+    try {
         val input = context.contentResolver.openInputStream(archive.uri) ?: return false to 0
         ZipInputStream(input.buffered()).use { zip ->
             var entry = zip.nextEntry
-            while (entry != null) {
-                val raw = entry.name.replace('\\', '/')
+            while (entry != null && !failed) {
+                count++
+                if (count > 1000) {
+                    failed = true
+                    break
+                }
+                val raw = entry.name.replace('\\\\', '/')
                 val parts = raw.split('/').filter { it.isNotBlank() }
-                if (parts.isEmpty() || parts.any { it == "." || it == ".." }) return false to count
+                if (parts.isEmpty() || parts.any { it == "." || it == ".." }) {
+                    failed = true
+                    break
+                }
                 var parent = destination
                 for (part in parts.dropLast(1)) {
-                    parent = parent.findFile(part) ?: parent.createDirectory(part) ?: return false to count
+                    val existing = parent.findFile(part)
+                    if (existing != null) {
+                        if (!existing.isDirectory) { failed = true; break }
+                        parent = existing
+                    } else {
+                        val made = parent.createDirectory(part)
+                        if (made == null) { failed = true; break }
+                        created.add(made)
+                        parent = made
+                    }
                 }
+                if (failed) break
                 val leaf = parts.last()
                 if (entry.isDirectory || raw.endsWith("/")) {
-                    if (parent.findFile(leaf) == null) parent.createDirectory(leaf)
+                    val existing = parent.findFile(leaf)
+                    if (existing != null) {
+                        if (!existing.isDirectory) failed = true
+                    } else {
+                        val made = parent.createDirectory(leaf)
+                        if (made == null) failed = true else created.add(made)
+                    }
                 } else {
-                    if (parent.findFile(leaf) != null) return false to count
-                    val target = parent.createFile("application/octet-stream", leaf) ?: return false to count
-                    val output = context.contentResolver.openOutputStream(target.uri) ?: return false to count
-                    output.use { zip.copyTo(it) }
-                    count++
+                    if (parent.findFile(leaf) != null) {
+                        failed = true
+                    } else {
+                        val target = parent.createFile("application/octet-stream", leaf)
+                        if (target == null) {
+                            failed = true
+                        } else {
+                            created.add(target)
+                            val output = context.contentResolver.openOutputStream(target.uri)
+                            if (output == null) {
+                                failed = true
+                            } else {
+                                output.use { out ->
+                                    val buffer = ByteArray(8192)
+                                    while (true) {
+                                        val read = zip.read(buffer)
+                                        if (read < 0) break
+                                        totalBytes += read
+                                        if (totalBytes > 512L * 1024L * 1024L) {
+                                            failed = true
+                                            break
+                                        }
+                                        out.write(buffer, 0, read)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 zip.closeEntry()
+                if (failed) break
                 entry = zip.nextEntry
             }
         }
-        true to count
-    } catch (_: Exception) { false to count }
+    } catch (_: Exception) {
+        failed = true
+    }
+    if (failed) {
+        created.asReversed().forEach { item -> try { item.delete() } catch (_: Exception) { } }
+        return false to 0
+    }
+    return true to count
 }
 
 private fun sha256File(context: android.content.Context, uri: Uri): String? {
