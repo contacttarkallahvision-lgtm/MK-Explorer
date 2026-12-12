@@ -62,6 +62,7 @@ private fun MKExplorerApp() {
     var fileToTransfer by remember { mutableStateOf<DocumentFile?>(null) }
     var transferMode by remember { mutableStateOf("Copier") }
     var showMoveConfirmation by remember { mutableStateOf(false) }
+    var fileToDelete by remember { mutableStateOf<DocumentFile?>(null) }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -240,6 +241,34 @@ private fun MKExplorerApp() {
                         }
                     )
                 }
+                if (fileToDelete != null) {
+                    val target = fileToDelete
+                    AlertDialog(
+                        onDismissRequest = { fileToDelete = null },
+                        title = { Text("Confirmer la suppression") },
+                        text = {
+                            Text(
+                                "Voulez-vous vraiment supprimer « ${target?.name ?: "élément sans nom"} » ? " +
+                                    if (target?.isDirectory == true)
+                                        "Le dossier et son contenu peuvent être supprimés. Cette action est irréversible."
+                                    else
+                                        "Cette action est irréversible."
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                val success = try { target?.delete() == true } catch (e: Exception) { false }
+                                status = if (success) "Élément supprimé."
+                                    else "Suppression impossible. Vérifiez les autorisations ou si le dossier n'est pas vide."
+                                fileToDelete = null
+                                refreshKey++
+                            }) { Text("Supprimer") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { fileToDelete = null }) { Text("Annuler") }
+                        }
+                    )
+                }
                 if (visibleFiles.isEmpty()) {
                     Text(
                         if (currentDirectory == null) "Sélectionnez un dossier pour afficher son contenu."
@@ -313,6 +342,9 @@ private fun MKExplorerApp() {
                                         fileToRename = file
                                         renameText = file.name ?: ""
                                     }) { Text("Renommer") }
+                                    TextButton(onClick = {
+                                        fileToDelete = file
+                                    }) { Text("Supprimer") }
                                 }
                             }
                             Divider()
@@ -320,7 +352,7 @@ private fun MKExplorerApp() {
                     }
                 }
                 Text(
-                    "Protection : copie disponible ; déplacement avec confirmation. Suppression indépendante désactivée.",
+                    "Protection : suppression uniquement après confirmation ; déplacement également confirmé.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
